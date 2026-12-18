@@ -119,6 +119,41 @@ textarea:focus { outline: 2px solid var(--note); outline-offset: -1px; }
 .row { display: flex; gap: 8px; margin-top: 6px; justify-content: flex-end; }
 .empty-state { padding: 24px 16px; color: var(--ink-2); }
 .empty-state p { margin: 0 0 10px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { border: none; background: var(--panel); padding: 5px 10px; font-size: 13px; color: var(--ink-2); }
+.seg button.on { background: var(--ink); color: var(--panel); }
+.btn.on { background: var(--note-bg); border-color: var(--note); color: var(--note); }
+.crumbs { position: absolute; left: 12px; top: 10px; z-index: 2; display: flex; gap: 4px; align-items: center; font-size: 13px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; box-shadow: var(--shadow); max-width: calc(100% - 24px); overflow: hidden; }
+.crumbs:empty { display: none; }
+#stage.narrow .hint { display: none; }
+.crumbs button { border: none; background: none; padding: 2px 6px; border-radius: 5px; color: var(--ink-2); white-space: nowrap; }
+.crumbs button:hover { background: var(--canvas); color: var(--ink); }
+.crumbs button.cur { color: var(--ink); font-weight: 700; cursor: default; }
+.crumbs span { color: var(--ink-3); }
+.frame rect.fr { stroke-width: 1.5; }
+.frame .ftitle { font-size: 15px; font-style: italic; font-weight: 600; }
+.frame .fhit { fill: transparent; cursor: zoom-in; }
+.comp { cursor: pointer; }
+.comp rect.cb { stroke-width: 1.4; }
+.comp.added rect.cb { stroke: var(--added) !important; stroke-width: 2.4; }
+.comp.removed rect.cb { stroke: var(--removed) !important; stroke-dasharray: 6 4; stroke-width: 2; }
+.comp.removed { opacity: .7; }
+.comp.selected rect.cb { stroke: var(--focus) !important; stroke-width: 3; }
+.comp.dim { opacity: .18; }
+.comp .ct { font-size: 14px; font-weight: 700; fill: var(--ink); text-anchor: middle; }
+.comp .ck { font-size: 10.5px; fill: var(--ink-3); text-anchor: middle; }
+.comp .lvl { font-size: 10.5px; fill: var(--ink-3); font-weight: 700; }
+.comp .cnt { font-size: 10.5px; font-weight: 700; text-anchor: end; }
+.comp .sep { stroke-width: 1; }
+.ln { font-size: 12px; fill: var(--ink-2); text-anchor: middle; }
+.ln.k-fun { font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; }
+.ln.added { fill: var(--added); font-weight: 700; }
+.ln.removed { fill: var(--removed); text-decoration: line-through; }
+.ln.signature, .ln.body, .ln.changed { fill: var(--changed); font-weight: 700; }
+.ln.more { fill: var(--ink-3); font-style: italic; }
+.ln.clickable { cursor: pointer; }
+.ln.clickable:hover { text-decoration: underline; }
+.agg text { font-size: 12px; font-weight: 700; fill: var(--ink-2); }
 .aside-wide { width: min(760px, 58vw); max-width: 58vw; }
 .review-sum { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 2px; }
 .cls { border: 1px solid var(--line); border-radius: 10px; margin: 10px 0; overflow: hidden; }
@@ -171,6 +206,8 @@ textarea:focus { outline: 2px solid var(--note); outline-offset: -1px; }
   <div class="stats" id="stats"></div>
   <div class="spacer"></div>
   <div class="tools">
+    <div class="seg" role="group" aria-label="Vue"><button id="modeComp" class="on">Composants</button><button id="modeGraph">Graphe</button></div>
+    <button class="btn" id="collapse" title="Une flèche par couche au lieu d'une par module">Regrouper les flèches</button>
     <label class="toggle"><input type="checkbox" id="onlyChanges"> Changements seulement</label>
     <button class="btn" id="fit" title="Recadrer">Recadrer</button>
     <button class="btn" id="relayout" title="Replacer les modules par couche">Réorganiser</button>
@@ -179,6 +216,7 @@ textarea:focus { outline: 2px solid var(--note); outline-offset: -1px; }
 </header>
 <main>
   <div id="stage">
+    <div class="crumbs" id="crumbs"></div>
     <svg id="svg" xmlns="http://www.w3.org/2000/svg">
       <defs>
         <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="var(--grid)"/></pattern>
@@ -297,8 +335,9 @@ function boxExit(cx, cy, tx, ty) {
 // ---------- render ----------
 function render() {
   renderHeader();
-  renderLinks();
-  renderNodes();
+  if (mode === 'graph') { renderLinks(); renderNodes(); }
+  else renderComponents();
+  renderCrumbs();
   applyView();
   renderPanel();
 }
@@ -386,6 +425,297 @@ function renderNodes() {
   }
 }
 
+// ---------- component view (frames per layer, boxes listing their contents) ----------
+let mode = 'comp';
+let drill = [];              // [] | ['layer', name] | ['comp', nodeId]
+let collapseArrows = false;
+let compRects = {};          // id -> {x, y, w, h} from the last render
+const BW = 232, LH = 17, HEAD = 44, PAD = 10, FPAD = 26, GAP = 34, MAXROW = 1500;
+
+let levelCache = null;
+function levels() {
+  if (levelCache) return levelCache;
+  const ids = Object.keys(D.nodes);
+  const out = Object.fromEntries(ids.map(i => [i, []]));
+  for (const e of Object.values(D.edges)) if (e.status !== 'removed') out[e.from].push(e.to);
+  // Tarjan SCC, then longest path to a sink: level 0 = depends on no other module.
+  let idx = 0; const index = {}, low = {}, on = {}, st = [], comp = {}; const comps = [];
+  const strong = v => {
+    index[v] = low[v] = idx++; st.push(v); on[v] = true;
+    for (const w of out[v]) {
+      if (index[w] === undefined) { strong(w); low[v] = Math.min(low[v], low[w]); }
+      else if (on[w]) low[v] = Math.min(low[v], index[w]);
+    }
+    if (low[v] === index[v]) { const c = []; let w; do { w = st.pop(); on[w] = false; comp[w] = comps.length; c.push(w); } while (w !== v); comps.push(c); }
+  };
+  ids.forEach(v => { if (index[v] === undefined) strong(v); });
+  const memo = {};
+  const lv = c => {
+    if (memo[c] !== undefined) return memo[c];
+    memo[c] = 0; let m = -1;
+    for (const v of comps[c]) for (const w of out[v]) if (comp[w] !== c) m = Math.max(m, lv(comp[w]));
+    return (memo[c] = m + 1);
+  };
+  levelCache = Object.fromEntries(ids.map(i => [i, lv(comp[i])]));
+  return levelCache;
+}
+
+/** Lines shown inside a component box: its classes, and its top-level functions. */
+function compLines(n) {
+  const lines = [];
+  for (const c of n.outline || []) {
+    if (c.kind === 'file') for (const m of c.members) lines.push({ text: m.kind === 'fun' ? m.name + '()' : m.name, status: m.status, kind: m.kind });
+    else if (!c.name.includes('.')) lines.push({ text: c.name, status: c.status, kind: 'class' });
+  }
+  return lines;
+}
+/** Lines inside a class box (drill-down into one component). */
+function classLines(c) {
+  return c.members.map(m => ({ text: m.kind === 'fun' ? m.name + '()' : m.kind === 'init' || m.kind === 'constructor' ? m.name : m.name, status: m.status, kind: m.kind, member: m }));
+}
+const trunc = (t, n = 30) => t.length > n ? t.slice(0, n - 1) + '…' : t;
+const statusShort = st => st === 'signature' || st === 'body' ? 'changed' : st;
+
+function drawBox(parent, { id, x, y, w, title, kind, level, lines, status, color, selected, dim, counts, maxLines, onLine }) {
+  const shown = lines.slice(0, maxLines);
+  const h = HEAD + Math.max(1, shown.length + (lines.length > maxLines ? 1 : 0)) * LH + PAD;
+  const g = el('g', { class: `comp ${status || ''} ${selected ? 'selected' : ''} ${dim ? 'dim' : ''}`, transform: `translate(${x},${y})` }, parent);
+  g.dataset.id = id;
+  el('rect', { class: 'cb', width: w, height: h, rx: 6, fill: `color-mix(in srgb, ${color} 16%, var(--node))`, stroke: `color-mix(in srgb, ${color} 70%, var(--line))` }, g);
+  if (level !== undefined) { const t = el('text', { x: 7, y: 13, class: 'lvl' }, g); t.textContent = level; }
+  if (counts && (counts.added || counts.modified || counts.removed)) {
+    const t = el('text', { x: w - 8, y: 13, class: 'cnt' }, g);
+    const a = el('tspan', { fill: 'var(--added)' }, t); a.textContent = counts.added ? `+${counts.added} ` : '';
+    const m = el('tspan', { fill: 'var(--changed)' }, t); m.textContent = counts.modified ? `~${counts.modified} ` : '';
+    const r = el('tspan', { fill: 'var(--removed)' }, t); r.textContent = counts.removed ? `−${counts.removed}` : '';
+  }
+  if (kind) { const k = el('text', { x: w / 2, y: 15, class: 'ck' }, g); k.textContent = kind; }
+  const tt = el('text', { x: w / 2, y: kind ? 32 : 27, class: 'ct' }, g); tt.textContent = trunc(title, 26);
+  el('line', { x1: 8, x2: w - 8, y1: HEAD - 6, y2: HEAD - 6, class: 'sep', stroke: `color-mix(in srgb, ${color} 50%, var(--line))` }, g);
+  shown.forEach((l, i) => {
+    const t = el('text', { x: w / 2, y: HEAD + 8 + i * LH, class: `ln ${statusShort(l.status)} k-${l.kind}${onLine && l.member && l.status !== 'unchanged' ? ' clickable' : ''}` }, g);
+    t.textContent = trunc(l.text, 32);
+    if (onLine && l.member && l.status !== 'unchanged') t._onLine = () => onLine(l);
+  });
+  if (lines.length > maxLines) { const t = el('text', { x: w / 2, y: HEAD + 8 + shown.length * LH, class: 'ln more' }, g); t.textContent = `… ${lines.length - maxLines} de plus`; }
+  const tip = el('title', {}, g); tip.textContent = title;
+  return { g, h };
+}
+
+function compDraggable(g, key, onClick, onDouble) {
+  g.addEventListener('pointerdown', ev => {
+    ev.stopPropagation();
+    const start = toWorld(ev.clientX, ev.clientY), r0 = { ...compRects[key] }, downTarget = ev.target;
+    g._moved = false;
+    g.setPointerCapture(ev.pointerId);
+    const move = e2 => {
+      const w = toWorld(e2.clientX, e2.clientY), dx = w[0] - start[0], dy = w[1] - start[1];
+      if (!g._moved && Math.hypot(dx, dy) < 3) return;
+      g._moved = true;
+      const ax = Math.round(r0.x + dx), ay = Math.round(r0.y + dy);
+      (S.cpos ||= {})[key] = { x: ax - (r0.ox || 0), y: ay - (r0.oy || 0) };
+      g.setAttribute('transform', `translate(${ax},${ay})`);
+      compRects[key] = { ...r0, x: ax, y: ay };
+      redrawCompLinksSoon();
+    };
+    const up = () => {
+      g.removeEventListener('pointermove', move); g.removeEventListener('pointerup', up);
+      if (g._moved) { save(); render(); return; }
+      if (downTarget._onLine) { downTarget._onLine(); return; }
+      const now = Date.now();
+      if (lastClick.key === key && now - lastClick.t < 380 && onDouble) { lastClick = {}; onDouble(); }
+      else { lastClick = { key, t: now }; onClick(); }
+    };
+    g.addEventListener('pointermove', move); g.addEventListener('pointerup', up);
+  });
+}
+let lastClick = {};
+let compRaf = 0;
+function redrawCompLinksSoon() { if (compRaf) return; compRaf = requestAnimationFrame(() => { compRaf = 0; drawCompLinks(); }); }
+
+function goTo(path) { drill = path; selected = path[0] === 'comp' ? { type: 'node', id: path[1] } : null; render(); requestAnimationFrame(fit); }
+function goUp() { if (drill[0] === 'comp' && drill.layerOrigin) goTo(['layer', drill.layerOrigin]); else if (drill.length) goTo([]); }
+
+function renderCrumbs() {
+  const c = $('crumbs');
+  if (mode !== 'comp') { c.innerHTML = ''; return; }
+  const parts = [{ label: D.repoName, path: [] }];
+  if (drill[0] === 'layer') parts.push({ label: drill[1], path: drill });
+  if (drill[0] === 'comp') { const layer = D.nodes[drill[1]].layer; parts.push({ label: layer, path: ['layer', layer] }); parts.push({ label: drill[1], path: drill }); }
+  c.innerHTML = parts.map((p, i) => `${i ? '<span>›</span>' : ''}<button data-i="${i}" class="${i === parts.length - 1 ? 'cur' : ''}">${esc(p.label)}</button>`).join('');
+  c.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { const p = parts[+b.dataset.i]; if (+b.dataset.i < parts.length - 1) goTo(p.path); }));
+}
+
+let compEdgesToDraw = [];
+function renderComponents() {
+  const gN = $('nodes'), gE = $('edges'), gL = $('layers');
+  gN.textContent = ''; gE.textContent = ''; gL.textContent = '';
+  compRects = {};
+  if (drill[0] === 'comp') return renderClassView(gN, gL);
+  const lv = levels();
+  const { focus, neighbours } = focusSet();
+  const only = drill[0] === 'layer' ? drill[1] : null;
+  const ls = layers().filter(l => !only || l === only);
+  // Foundations (lowest dependency level) at the top, like a building.
+  const frameLevel = l => Math.max(...Object.values(D.nodes).filter(n => n.layer === l).map(n => lv[n.id]));
+  ls.sort((a, b) => frameLevel(a) - frameLevel(b) || layerRank(a) - layerRank(b));
+  const frames = [];
+  for (const layer of ls) {
+    const ns = Object.values(D.nodes).filter(n => n.layer === layer && visibleNode(n)).sort((a, b) => lv[a.id] - lv[b.id] || a.id.localeCompare(b.id));
+    if (!ns.length) continue;
+    const color = layerColor(layer);
+    const maxLines = only ? 40 : 18;
+    // Inside a frame: a roughly square grid of boxes; a box the user moved keeps its spot (frame-relative).
+    const cols = Math.min(ns.length, Math.max(1, Math.ceil(Math.sqrt(ns.length * 1.5))));
+    const boxes = [];
+    let rowY = 0, rowH = 0;
+    ns.forEach((n, i) => {
+      if (i && i % cols === 0) { rowY += rowH + GAP; rowH = 0; }
+      const lines = compLines(n);
+      const h = HEAD + Math.max(1, Math.min(lines.length, maxLines) + (lines.length > maxLines ? 1 : 0)) * LH + PAD;
+      const rel = (S.cpos && S.cpos[n.id]) || { x: (i % cols) * (BW + GAP), y: rowY };
+      boxes.push({ n, lines, rel, h, maxLines });
+      rowH = Math.max(rowH, h);
+    });
+    const minX = Math.min(...boxes.map(b => b.rel.x)), minY = Math.min(...boxes.map(b => b.rel.y));
+    const w = Math.max(...boxes.map(b => b.rel.x + BW)) - minX + 2 * FPAD;
+    const h = Math.max(...boxes.map(b => b.rel.y + b.h)) - minY + 2 * FPAD + 30;
+    frames.push({ layer, color, boxes, minX, minY, w, h });
+  }
+  // Pack frames in rows, keeping the order (foundations first), aiming for a wide canvas.
+  const FG = 40;
+  const rowW = Math.max(...frames.map(f => f.w), Math.sqrt(frames.reduce((a, f) => a + f.w * f.h, 0)) * 1.8);
+  let fx = 0, fy = 0, frRowH = 0;
+  for (const f of frames) {
+    if (fx > 0 && fx + f.w > rowW) { fx = 0; fy += frRowH + FG; frRowH = 0; }
+    f.rect = { x: fx, y: fy, w: f.w, h: f.h };
+    f.ox = fx + FPAD - f.minX; f.oy = fy + FPAD + 30 - f.minY;
+    for (const b of f.boxes) b.pos = { x: f.ox + b.rel.x, y: f.oy + b.rel.y };
+    fx += f.w + FG; frRowH = Math.max(frRowH, f.h);
+  }
+  for (const f of frames) {
+    const g = el('g', { class: 'frame' }, gL);
+    el('rect', { class: 'fr', x: f.rect.x, y: f.rect.y, width: f.rect.w, height: f.rect.h, rx: 10, fill: `color-mix(in srgb, ${f.color} 6%, var(--canvas))`, stroke: `color-mix(in srgb, ${f.color} 60%, var(--line))` }, g);
+    const t = el('text', { x: f.rect.x + 16, y: f.rect.y + 26, class: 'ftitle', fill: f.color }, g); t.textContent = f.layer;
+    const hit = el('rect', { class: 'fhit', x: f.rect.x, y: f.rect.y, width: f.rect.w, height: 38 }, g);
+    const tip = el('title', {}, hit); tip.textContent = only ? f.layer : `Double-clic : ouvrir ${f.layer}`;
+    if (!only) hit.addEventListener('dblclick', ev => { ev.stopPropagation(); goTo(['layer', f.layer]); });
+    for (const b of f.boxes) {
+      const n = b.n;
+      compRects[n.id] = { x: b.pos.x, y: b.pos.y, w: BW, h: b.h, layer: f.layer, ox: f.ox, oy: f.oy };
+      const { g: bg } = drawBox(gN, { id: n.id, x: b.pos.x, y: b.pos.y, w: BW, title: n.id.includes('.') ? n.id.split('.').slice(1).join('.') : n.id, level: lv[n.id], lines: b.lines, status: n.status === 'changed' ? '' : n.status, color: f.color, selected: selected && selected.type === 'node' && selected.id === n.id, dim: focus && !neighbours.has(n.id), counts: n.review && n.review.counts, maxLines: b.maxLines });
+      const cnt = openNotes('node', n.id).length + S.notes.filter(x => x.status !== 'resolved' && x.target.type === 'member' && x.target.node === n.id).length;
+      if (cnt) { const bd = el('g', { class: 'badge', transform: `translate(${BW - 2},${b.h - 2})` }, bg); el('circle', { r: 10 }, bd); const t2 = el('text', { y: 3.5 }, bd); t2.textContent = cnt; }
+      compDraggable(bg, n.id, () => select({ type: 'node', id: n.id }), () => { drill = ['comp', n.id]; drill.layerOrigin = only; goTo(drill); });
+    }
+  }
+  drawCompLinks();
+}
+
+function anchor(r, side, k = 0, of = 1) {
+  const t = (k + 1) / (of + 1);
+  if (side === 'top') return [r.x + r.w * t, r.y];
+  if (side === 'bottom') return [r.x + r.w * t, r.y + r.h];
+  if (side === 'left') return [r.x, r.y + Math.min(r.h, 120) * t];
+  return [r.x + r.w, r.y + Math.min(r.h, 120) * t];
+}
+function linkPath(a, b) {
+  // Dependency arrows run from the dependent box to the box it uses.
+  if (b.y + b.h < a.y - 4) { const p = anchor(a, 'top'), q = anchor(b, 'bottom'); const dy = Math.max(30, (p[1] - q[1]) / 2); return `M${p[0]},${p[1]} C${p[0]},${p[1] - dy} ${q[0]},${q[1] + dy} ${q[0]},${q[1]}`; }
+  if (a.y + a.h < b.y - 4) { const p = anchor(a, 'bottom'), q = anchor(b, 'top'); const dy = Math.max(30, (q[1] - p[1]) / 2); return `M${p[0]},${p[1]} C${p[0]},${p[1] + dy} ${q[0]},${q[1] - dy} ${q[0]},${q[1]}`; }
+  const right = b.x > a.x;
+  const p = anchor(a, right ? 'right' : 'left'), q = anchor(b, right ? 'left' : 'right'); const dx = Math.max(30, Math.abs(q[0] - p[0]) / 2) * (right ? 1 : -1);
+  return `M${p[0]},${p[1]} C${p[0] + dx},${p[1]} ${q[0] - dx},${q[1]} ${q[0]},${q[1]}`;
+}
+function drawCompLinks() {
+  const gE = $('edges'); gE.textContent = '';
+  if (drill[0] === 'comp') return;
+  const { focus } = focusSet();
+  const edges = Object.values(D.edges).filter(visibleEdge).filter(e => compRects[e.from] && compRects[e.to])
+    .sort((a, b) => (b.status === 'unchanged') - (a.status === 'unchanged'));
+  if (collapseArrows && drill[0] !== 'layer') {
+    const agg = {};
+    for (const e of edges) {
+      const la = compRects[e.from].layer, lb = compRects[e.to].layer;
+      if (la === lb) continue;
+      const k = la + '->' + lb;
+      const a = (agg[k] ||= { from: la, to: lb, count: 0, added: 0, removed: 0, viol: 0, first: e.id });
+      a.count++; if (e.status === 'added') a.added++; if (e.status === 'removed') a.removed++; if (violationsFor(e.id).length) a.viol++;
+    }
+    const frameRect = l => { const rs = Object.values(compRects).filter(r => r.layer === l); const x = Math.min(...rs.map(r => r.x)), y = Math.min(...rs.map(r => r.y)); return { x, y, w: Math.max(...rs.map(r => r.x + r.w)) - x, h: Math.max(...rs.map(r => r.y + r.h)) - y }; };
+    for (const a of Object.values(agg)) {
+      const d = linkPath(frameRect(a.from), frameRect(a.to));
+      const st = a.viol ? 'violation' : a.added === a.count ? 'added' : a.removed === a.count ? 'removed' : 'unchanged';
+      const g = el('g', { class: `edge agg ${st === 'violation' ? 'violation' : st}` }, gE);
+      el('path', { d, class: 'vis', 'marker-end': `url(#${st === 'violation' ? 'arrow-warn' : st === 'added' ? 'arrow-added' : st === 'removed' ? 'arrow-removed' : 'arrow'})`, style: 'stroke-width:2.5' }, g);
+      const hit = el('path', { d, class: 'hit' }, g);
+      const tt = el('title', {}, hit); tt.textContent = `${a.from} → ${a.to} : ${a.count} dépendance${a.count > 1 ? 's' : ''}`;
+      hit.addEventListener('click', ev => { ev.stopPropagation(); select({ type: 'edge', id: a.first }); });
+      const pathEl = g.querySelector('path'); const L = pathEl.getTotalLength(); const mid = pathEl.getPointAtLength(L / 2);
+      const t = el('text', { x: mid.x + 6, y: mid.y - 4 }, g); t.textContent = a.count + (a.added ? ` (+${a.added})` : '') + (a.viol ? ' !' : '');
+      if (a.viol) t.setAttribute('fill', 'var(--warn)');
+    }
+    return;
+  }
+  for (const e of edges) {
+    const d = linkPath(compRects[e.from], compRects[e.to]);
+    const viol = violationsFor(e.id).length > 0;
+    const isSel = selected && selected.type === 'edge' && selected.id === e.id;
+    const g = el('g', { class: ['edge', e.status, viol ? 'violation' : '', isSel ? 'selected' : '', focus && e.from !== focus && e.to !== focus ? 'dim' : ''].join(' ') }, gE);
+    const marker = isSel ? 'arrow-sel' : viol ? 'arrow-warn' : e.status === 'added' ? 'arrow-added' : e.status === 'removed' ? 'arrow-removed' : 'arrow';
+    el('path', { d, class: 'vis', 'marker-end': `url(#${marker})` }, g);
+    const hit = el('path', { d, class: 'hit' }, g);
+    const tt = el('title', {}, hit); tt.textContent = `${e.from} → ${e.to}`;
+    hit.addEventListener('click', ev => { ev.stopPropagation(); select({ type: 'edge', id: e.id }); });
+    if (viol) {
+      const pathEl = g.querySelector('path'); const L = pathEl.getTotalLength(); const mid = pathEl.getPointAtLength(L / 2);
+      const w = el('g', { class: 'warnbadge', transform: `translate(${mid.x},${mid.y})` }, g); el('circle', { r: 9 }, w); const t = el('text', { y: 4 }, w); t.textContent = '!';
+      w.style.cursor = 'pointer'; w.addEventListener('click', ev => { ev.stopPropagation(); select({ type: 'edge', id: e.id }); });
+    }
+  }
+}
+
+/** Inside one component: one box per class, listing its properties and functions. */
+function renderClassView(gN, gL) {
+  const n = D.nodes[drill[1]];
+  const color = layerColor(n.layer);
+  const classes = n.outline || [];
+  const g = el('g', { class: 'frame' }, gL);
+  let x = FPAD, y = FPAD + 30, rowH = 0;
+  const placed = [];
+  for (const c of classes) {
+    const lines = classLines(c);
+    const h = HEAD + Math.max(1, lines.length) * LH + PAD;
+    if (x + BW > MAXROW && x > FPAD) { x = FPAD; y += rowH + GAP; rowH = 0; }
+    const key = n.id + '::' + c.key;
+    const pos = (S.cpos && S.cpos[key]) || { x, y };
+    placed.push({ c, lines, pos, h, key });
+    x += BW + GAP; rowH = Math.max(rowH, h);
+  }
+  const maxX = Math.max(BW + 2 * FPAD, ...placed.map(p => p.pos.x + BW + FPAD)), maxY = Math.max(120, ...placed.map(p => p.pos.y + p.h + FPAD));
+  el('rect', { class: 'fr', x: 0, y: 0, width: maxX, height: maxY, rx: 10, fill: `color-mix(in srgb, ${color} 6%, var(--canvas))`, stroke: `color-mix(in srgb, ${color} 60%, var(--line))` }, g);
+  const t = el('text', { x: 16, y: 26, class: 'ftitle', fill: color }, g); t.textContent = n.id;
+  if (!placed.length) { const e = el('text', { x: 16, y: 60, class: 'ln' }, g); e.setAttribute('text-anchor', 'start'); e.textContent = 'Aucune déclaration lue dans ce module.'; }
+  for (const p of placed) {
+    compRects[p.key] = { x: p.pos.x, y: p.pos.y, w: BW, h: p.h };
+    const rc = n.review && n.review.classes.find(r => r.key === p.c.key);
+    const counts = rc ? { added: rc.members.filter(m => m.status === 'added').length, modified: rc.members.filter(m => m.status === 'signature' || m.status === 'body').length, removed: rc.members.filter(m => m.status === 'removed').length } : null;
+    const { g: bg } = drawBox(gN, {
+      id: p.key, x: p.pos.x, y: p.pos.y, w: BW, title: p.c.kind === 'file' ? p.c.name : p.c.name.split('.').pop(), kind: p.c.kind === 'file' ? 'niveau fichier' : p.c.kind,
+      lines: p.lines, status: p.c.status === 'changed' ? '' : p.c.status, color, counts, maxLines: 200,
+      onLine: l => { if (!rc) return; const m = rc.members.find(x => x.name === l.member.name && x.kind === l.member.kind); if (!m || m.status === 'unchanged') return; expanded.add(`${n.id}::${rc.key}::${m.key}`); selected = { type: 'node', id: n.id }; renderPanel(); scrollToClass(rc.key, m.key); },
+    });
+    compDraggable(bg, p.key, () => { selected = { type: 'node', id: n.id }; renderPanel(); if (rc) scrollToClass(rc.key); }, null);
+  }
+}
+function scrollToClass(clsKey, memKey) {
+  requestAnimationFrame(() => {
+    const sel = memKey ? `[data-mem="${CSS.escape(`${drill[1]}::${clsKey}::${memKey}`)}"]` : `[data-cls="${CSS.escape(clsKey)}"]`;
+    const el2 = $('panel').querySelector(sel);
+    if (el2) el2.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  });
+}
+
 function renderHeader() {
   const f = D.fromInfo, t = D.toInfo;
   $('range').innerHTML = `<span class="rev"><b>${esc(f.label)}</b><span title="${esc(f.subject)}">${esc(f.subject)}</span></span><span>→</span><span class="rev"><b>${esc(t.label)}</b><span title="${esc(t.subject)}">${esc(t.subject)}</span></span>`;
@@ -467,7 +797,7 @@ function reviewBlock(n) {
     const same = cls.members.filter(m => m.status === 'unchanged');
     const clsId = `${n.id}::${cls.key}`;
     const fileShort = cls.file.split('/').pop();
-    html += `<div class="cls"><div class="cls-head">
+    html += `<div class="cls" data-cls="${esc(cls.key)}"><div class="cls-head">
       ${cls.status !== 'changed' ? `<span class="tag ${cls.status}">${cls.status === 'added' ? 'nouvelle' : 'supprimée'}</span>` : ''}
       <span class="kind">${esc(cls.kind === 'file' ? 'niveau fichier' : cls.kind)}</span>
       <span class="nm">${esc(cls.kind === 'file' ? fileShort : cls.name)}</span>
@@ -588,11 +918,13 @@ function renderPanel() {
 }
 
 function ensureVisible(id) {
-  const p = S.positions[id], r = $('stage').getBoundingClientRect();
+  const p = mode === 'graph' ? { ...S.positions[id], w: NODE_W, h: NODE_H } : compRects[id];
+  if (!p) return;
+  const r = $('stage').getBoundingClientRect();
   const x = p.x * view.k + view.x, y = p.y * view.k + view.y;
-  if (x < 10 || y < 10 || x + NODE_W * view.k > r.width - 10 || y + NODE_H * view.k > r.height - 10) {
-    view.x = r.width / 2 - (p.x + NODE_W / 2) * view.k;
-    view.y = r.height / 2 - (p.y + NODE_H / 2) * view.k;
+  if (x < 10 || y < 10 || x + Math.min(p.w, 300) * view.k > r.width - 10 || y + Math.min(p.h, 200) * view.k > r.height - 10) {
+    view.x = r.width / 2 - (p.x + p.w / 2) * view.k;
+    view.y = r.height / 2 - (p.y + Math.min(p.h, 200) / 2) * view.k;
     applyView();
   }
 }
@@ -611,7 +943,9 @@ function select(sel, center) {
 }
 
 // ---------- interaction ----------
-function applyView() { $('world').setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.k})`); $('gridbg').setAttribute('transform', `translate(${view.x % 24},${view.y % 24})`); }
+function markNarrow() { const st = $('stage'); st.classList.toggle('narrow', st.clientWidth < 1000); }
+function applyView() {
+  markNarrow(); $('world').setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.k})`); $('gridbg').setAttribute('transform', `translate(${view.x % 24},${view.y % 24})`); }
 function toWorld(cx, cy) { const r = $('svg').getBoundingClientRect(); return [(cx - r.left - view.x) / view.k, (cy - r.top - view.y) / view.k]; }
 
 function attachDrag(g, id) {
@@ -659,12 +993,20 @@ function initPanZoom() {
   }, { passive: false });
 }
 function fit() {
-  const ids = Object.values(D.nodes).filter(visibleNode).map(n => n.id);
-  if (!ids.length) return;
-  const xs = ids.map(i => S.positions[i].x), ys = ids.map(i => S.positions[i].y);
-  const minX = Math.min(...xs), minY = Math.min(...ys) - 30, maxX = Math.max(...xs) + NODE_W, maxY = Math.max(...ys) + NODE_H;
+  let minX, minY, maxX, maxY;
+  if (mode === 'graph') {
+    const ids = Object.values(D.nodes).filter(visibleNode).map(n => n.id);
+    if (!ids.length) return;
+    const xs = ids.map(i => S.positions[i].x), ys = ids.map(i => S.positions[i].y);
+    minX = Math.min(...xs); minY = Math.min(...ys) - 30; maxX = Math.max(...xs) + NODE_W; maxY = Math.max(...ys) + NODE_H;
+  } else {
+    const parts = [$('layers'), $('nodes')].map(g => g.getBBox()).filter(b => b.width);
+    if (!parts.length) return;
+    minX = Math.min(...parts.map(b => b.x)); minY = Math.min(...parts.map(b => b.y)) - 10;
+    maxX = Math.max(...parts.map(b => b.x + b.width)); maxY = Math.max(...parts.map(b => b.y + b.height));
+  }
   const r = $('stage').getBoundingClientRect();
-  const k = Math.min(1.3, Math.max(0.2, Math.min((r.width - 60) / (maxX - minX), (r.height - 90) / (maxY - minY))));
+  const k = Math.min(mode === 'graph' ? 1.3 : 1.6, Math.max(0.2, Math.min((r.width - 60) / (maxX - minX), (r.height - 90) / (maxY - minY))));
   view = { k, x: (r.width - (maxX - minX) * k) / 2 - minX * k, y: 30 + (r.height - 60 - (maxY - minY) * k) / 2 - minY * k };
   applyView();
 }
@@ -690,15 +1032,28 @@ async function boot() {
   try { await load(); } catch (e) { document.body.innerHTML = `<div id="err">Impossible de charger le diff : ${esc(e.message)}</div>`; return; }
   const hadPositions = Object.keys(S.positions).length > 0;
   const st = D.stats;
-  onlyChanges = !!(st.nodesAdded || st.nodesRemoved || st.edgesAdded || st.edgesRemoved || D.violations.length);
+  try { mode = localStorage.getItem('archdiff:mode') || 'comp'; } catch {}
+  try { collapseArrows = localStorage.getItem('archdiff:collapse') === '1'; } catch {}
+  onlyChanges = mode === 'graph' && !!(st.nodesAdded || st.nodesRemoved || st.edgesAdded || st.edgesRemoved || D.violations.length);
   $('onlyChanges').checked = onlyChanges;
+  const syncTools = () => {
+    $('modeComp').classList.toggle('on', mode === 'comp'); $('modeGraph').classList.toggle('on', mode === 'graph');
+    $('collapse').style.display = mode === 'comp' ? '' : 'none'; $('collapse').classList.toggle('on', collapseArrows);
+    $('relayout').title = mode === 'comp' ? 'Remettre les boîtes à leur place automatique' : 'Replacer les modules par couche';
+    document.querySelector('.hint').textContent = mode === 'comp' ? 'Double-clic : ouvrir · Échap : remonter · Glisser : déplacer · Molette : zoom' : 'Glisser : déplacer · Molette : zoom · Clic : détails et commentaires';
+  };
+  const setMode = m => { mode = m; try { localStorage.setItem('archdiff:mode', m); } catch {} drill = []; selected = null; syncTools(); render(); requestAnimationFrame(fit); };
+  $('modeComp').onclick = () => setMode('comp');
+  $('modeGraph').onclick = () => setMode('graph');
+  $('collapse').onclick = () => { collapseArrows = !collapseArrows; try { localStorage.setItem('archdiff:collapse', collapseArrows ? '1' : '0'); } catch {} syncTools(); drawCompLinks(); };
+  syncTools();
   autoLayout(false);
   if (!hadPositions) save();
   initPanZoom();
   render();
   requestAnimationFrame(fit);
   $('fit').onclick = fit;
-  $('relayout').onclick = () => { autoLayout(true); save(); render(); fit(); };
+  $('relayout').onclick = () => { if (mode === 'comp') S.cpos = {}; else autoLayout(true); save(); render(); fit(); };
   $('onlyChanges').onchange = ev => { onlyChanges = ev.target.checked; render(); fit(); };
   $('copyNotes').onclick = async () => {
     const md = notesMarkdown();
@@ -706,7 +1061,13 @@ async function boot() {
     try { await navigator.clipboard.writeText(md); toast('Copié, colle-le à l\'agent'); }
     catch { const ta = document.createElement('textarea'); ta.value = md; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); toast('Copié'); }
   };
-  addEventListener('keydown', ev => { if (ev.key === 'Escape' && document.activeElement.tagName !== 'TEXTAREA') { selected = null; render(); } });
+  addEventListener('keydown', ev => {
+    if (document.activeElement.tagName === 'TEXTAREA') return;
+    if (ev.key === 'Escape' || ev.key === 'ArrowLeft' || ev.key === 'Backspace') {
+      if (mode === 'comp' && drill.length && !(ev.key === 'Escape' && selected && drill[0] !== 'comp')) { ev.preventDefault(); goUp(); }
+      else if (selected) { selected = null; render(); }
+    }
+  });
 }
 boot();
 </script>

@@ -54,6 +54,33 @@ function sourceSetOf(f) {
   return m ? m[1] : 'main';
 }
 
+/**
+ * Deepest package prefix that holds at least 90% of the files, so a stray sample app or test
+ * helper in another package doesn't drag the root up to `com`.
+ */
+function guessRoot(filePkgs) {
+  if (!filePkgs.length) return '';
+  const distinct = [...new Set(filePkgs)];
+  if (distinct.length === 1) return distinct[0].split('.').slice(0, -1).join('.');
+  let root = '';
+  for (;;) {
+    const inRoot = filePkgs.filter(p => !root || p === root || p.startsWith(root + '.'));
+    const counts = {};
+    for (const p of inRoot) {
+      const rest = root ? p.slice(root.length + 1) : p;
+      if (!rest) continue;
+      const seg = rest.split('.')[0];
+      counts[seg] = (counts[seg] || 0) + 1;
+    }
+    const best = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
+    if (!best || best[1] < 0.9 * filePkgs.length) return root;
+    const next = root ? root + '.' + best[0] : best[0];
+    // Stop before descending into a leaf package: modules must still split below the root.
+    if (!filePkgs.some(p => p.startsWith(next + '.'))) return root;
+    root = next;
+  }
+}
+
 function commonPrefix(pkgs) {
   if (!pkgs.length) return '';
   let parts = pkgs[0].split('.');
@@ -88,10 +115,7 @@ function extractGraph(opts) {
   const allPkgs = [...new Set(parsed.map(p => p.pkg))];
   // Root: given explicitly, or the longest prefix shared by every package (but never the whole of a package).
   let root = opts.root;
-  if (root == null) {
-    root = commonPrefix(allPkgs);
-    if (allPkgs.length === 1) root = root.split('.').slice(0, -1).join('.');
-  }
+  if (root == null) root = guessRoot(parsed.map(p => p.pkg));
   const pkgSet = new Set(allPkgs);
 
   const nodeOf = pkg => {
@@ -240,6 +264,26 @@ function reviewNode(a, b, na, nb) {
   return { files, classes, counts };
 }
 
+/**
+ * Full outline of a module (every class and member, by name) for the component view,
+ * annotated with the statuses from the review.
+ */
+function outlineNode(a, b, na, nb, review) {
+  const src = nb ? b : a, node = nb || na;
+  const decls = [...declsOf(src, node.files).values()].sort((x, y) => x.file.localeCompare(y.file) || x.line - y.line);
+  const rc = new Map((review ? review.classes : []).map(c => [c.key, c]));
+  const out = decls.map(c => {
+    const r = rc.get(c.key);
+    const rm = r ? new Map(r.members.map(m => [m.name + '|' + m.kind, m.status])) : null;
+    const members = c.members.map(m => ({ name: m.name, kind: m.kind, status: rm ? (rm.get(m.name + '|' + m.kind) || 'unchanged') : nb ? 'unchanged' : 'removed' }));
+    if (r) for (const m of r.members) if (m.status === 'removed') members.push({ name: m.name, kind: m.kind, status: 'removed' });
+    return { key: c.key, name: c.kind === 'file' ? c.name : c.name, kind: c.kind, file: c.file, line: c.line, status: r ? r.status : nb ? 'unchanged' : 'removed', members };
+  });
+  for (const r of rc.values()) if (r.status === 'removed' && !out.some(o => o.key === r.key))
+    out.push({ key: r.key, name: r.name, kind: r.kind, file: r.file, line: r.line, status: 'removed', members: r.members.map(m => ({ name: m.name, kind: m.kind, status: 'removed' })) });
+  return out;
+}
+
 function diffGraphs(a, b, rules) {
   const nodes = {};
   const ids = new Set([...Object.keys(a.nodes), ...Object.keys(b.nodes)]);
@@ -261,6 +305,7 @@ function diffGraphs(a, b, rules) {
       filesRemoved: na && nb ? na.files.filter(f => !nb.files.includes(f)) : na ? na.files : [],
       filesModified: na && nb ? nb.files.filter(f => na.hashes[f] && na.hashes[f] !== nb.hashes[f]) : [],
       review,
+      outline: (a.sources && b.sources) ? outlineNode(a, b, na, nb, review) : [],
     };
   }
   const edges = {};

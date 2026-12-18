@@ -30,6 +30,17 @@ node examples/demo.js --serve   # petite appli Kotlin fictive, deux commits, deu
 
 Options : `--depth N` (finesse des modules, 2 par défaut), `--root com.ma.app`, `--tests`, `--repo DIR`, `--port N`.
 
+## Deux vues
+
+**Composants** (par défaut), à la manière de l'outil montré par Uncle Bob : un **cadre par couche** (`domain`, `data`, `ui`…), et dans chaque cadre une **boîte par module qui liste directement son contenu** (classes, fonctions de haut niveau). Le chiffre en haut à gauche d'une boîte est son **niveau de dépendance** : 0 = ne dépend d'aucun autre module, et les fondations sont placées en haut.
+
+- **Double-clic** sur le titre d'un cadre : ouvre cette couche seule. **Double-clic** sur une boîte : ouvre le module, une boîte par classe avec ses propriétés et méthodes.
+- **Échap** (ou ←) : remonte d'un niveau. Le fil d'Ariane en haut à gauche permet aussi de remonter.
+- **Regrouper les flèches** : une seule flèche par paire de couches, avec le nombre de dépendances.
+- Dans une boîte, le vert signale un ajout, le rouge barré une suppression, l'orange une modification. Clique une méthode en orange pour ouvrir son diff.
+
+**Graphe** : les modules en nœuds et les dépendances en flèches, pratique pour suivre une dépendance précise.
+
 ## Dans le diagramme
 
 - **Vert** : nouveau module ou nouvelle dépendance. **Rouge pointillé** : supprimé. **Point orange** : fichiers ajoutés ou retirés dans le module.
