@@ -186,6 +186,43 @@ textarea:focus { outline: 2px solid var(--note); outline-offset: -1px; }
 .code .gap { color: var(--ink-3); font-style: italic; }
 .mini-notes .note { margin: 6px 0; }
 .mini-notes textarea { min-height: 52px; }
+.rev-head { display: flex; align-items: center; justify-content: space-between; margin-top: 18px; }
+.rev-head h3 { margin: 0; }
+.btn.small { padding: 3px 9px; font-size: 12px; }
+.tabs { display: flex; gap: 4px; margin: 8px 0 10px; border-bottom: 1px solid var(--line); }
+.tabs button { border: none; background: none; padding: 6px 10px; font-size: 13px; color: var(--ink-2); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tabs button.on { color: var(--ink); font-weight: 700; border-bottom-color: var(--ink); }
+.tabs .a, .fstat .a { color: var(--added); font-weight: 700; }
+.tabs .d, .fstat .d { color: var(--removed); font-weight: 700; }
+.tabs .m { color: var(--changed); font-weight: 700; }
+.file { border: 1px solid var(--line); border-radius: 10px; margin: 10px 0; overflow: hidden; }
+.file-head { display: flex; gap: 8px; align-items: center; width: 100%; text-align: left; border: none; background: var(--canvas); padding: 8px 10px; font-size: 13px; position: sticky; top: 0; z-index: 1; }
+.file-head .chev { color: var(--ink-3); font-size: 11px; width: 10px; }
+.fname { flex: 1; min-width: 0; font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fdir { color: var(--ink-3); }
+.fstat { font-family: ui-monospace, Menlo, monospace; font-size: 12px; display: inline-flex; gap: 4px; align-items: center; flex-shrink: 0; }
+.bar { display: inline-flex; gap: 2px; margin-left: 4px; }
+.bar i { width: 8px; height: 8px; border-radius: 2px; background: var(--line); }
+.bar i.a { background: var(--added); }
+.bar i.d { background: var(--removed); }
+.diff { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; line-height: 1.6; overflow-x: auto; border-top: 1px solid var(--line); }
+.mem-detail .diff { border: 1px solid var(--line); border-radius: 8px; margin: 6px 0; }
+.dl { display: flex; min-width: max-content; }
+.dl .lno { width: 44px; flex-shrink: 0; text-align: right; padding: 0 8px 0 0; border: none; background: transparent; color: var(--ink-3); font: inherit; font-size: 11px; cursor: pointer; user-select: none; }
+.dl .lno:hover { color: var(--note); background: var(--note-bg); }
+.dl .sg { width: 16px; flex-shrink: 0; text-align: center; color: var(--ink-3); user-select: none; }
+.dl .cd { white-space: pre; padding-right: 16px; }
+.dl.add { background: var(--added-bg); }
+.dl.add .sg, .dl.add .lno { color: var(--added); }
+.dl.del { background: var(--removed-bg); }
+.dl.del .sg, .dl.del .lno { color: var(--removed); }
+.hunk { background: var(--note-bg); color: var(--ink-2); padding: 2px 10px; font-size: 11.5px; white-space: pre; }
+.lnote { padding: 6px 10px 8px 104px; background: var(--panel); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font-family: ui-sans-serif, system-ui, sans-serif; }
+.lnote .note { margin: 0; }
+.lnote textarea { min-height: 56px; }
+body.full-review #stage { display: none; }
+body.full-review aside { width: 100% !important; max-width: none !important; border-left: none; }
+body.full-review aside .scroll { max-width: 1100px; margin: 0 auto; width: 100%; }
 .toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: var(--ink); color: var(--panel); padding: 8px 14px; border-radius: 8px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 10; }
 .toast.on { opacity: 1; }
 #err { padding: 24px; color: var(--warn); }
@@ -193,6 +230,9 @@ textarea:focus { outline: 2px solid var(--note); outline-offset: -1px; }
 @media (max-width: 760px) {
   main { flex-direction: column; }
   aside, .aside-wide { width: 100%; max-width: none; height: 46vh; border-left: none; border-top: 1px solid var(--line); }
+  body.full-review aside { height: auto; flex: 1; }
+  .lnote { padding-left: 10px; }
+  .dl .lno { width: 34px; }
   header { padding: 8px 16px; gap: 10px; }
   .rev span { max-width: 140px; }
   .hint, .legend { display: none; }
@@ -419,7 +459,7 @@ function renderNodes() {
     sub.textContent = `${n.files.length} fichier${n.files.length > 1 ? 's' : ''}` + (rc && (rc.added || rc.removed || rc.modified) ? `  ·  +${rc.added} ~${rc.modified} −${rc.removed}` : n.status !== 'unchanged' && n.status !== 'changed' ? `  · ${STATUS_FR[n.status]}` : '');
     const tt = el('title', {}, g); tt.textContent = n.id;
     if (n.status === 'changed') el('circle', { cx: NODE_W - 12, cy: 12, r: 4, fill: 'var(--changed)' }, g);
-    const cnt = openNotes('node', n.id).length + S.notes.filter(x => x.status !== 'resolved' && x.target.type === 'member' && x.target.node === n.id).length;
+    const cnt = openNotes('node', n.id).length + S.notes.filter(x => x.status !== 'resolved' && (x.target.type === 'member' || x.target.type === 'line') && x.target.node === n.id).length;
     if (cnt) { const b = el('g', { class: 'badge', transform: `translate(${NODE_W - 2},${NODE_H - 2})` }, g); el('circle', { r: 10 }, b); const t = el('text', { y: 3.5 }, b); t.textContent = cnt; }
     attachDrag(g, n.id);
   }
@@ -604,7 +644,7 @@ function renderComponents() {
       const n = b.n;
       compRects[n.id] = { x: b.pos.x, y: b.pos.y, w: BW, h: b.h, layer: f.layer, ox: f.ox, oy: f.oy };
       const { g: bg } = drawBox(gN, { id: n.id, x: b.pos.x, y: b.pos.y, w: BW, title: n.id.includes('.') ? n.id.split('.').slice(1).join('.') : n.id, level: lv[n.id], lines: b.lines, status: n.status === 'changed' ? '' : n.status, color: f.color, selected: selected && selected.type === 'node' && selected.id === n.id, dim: focus && !neighbours.has(n.id), counts: n.review && n.review.counts, maxLines: b.maxLines });
-      const cnt = openNotes('node', n.id).length + S.notes.filter(x => x.status !== 'resolved' && x.target.type === 'member' && x.target.node === n.id).length;
+      const cnt = openNotes('node', n.id).length + S.notes.filter(x => x.status !== 'resolved' && (x.target.type === 'member' || x.target.type === 'line') && x.target.node === n.id).length;
       if (cnt) { const bd = el('g', { class: 'badge', transform: `translate(${BW - 2},${b.h - 2})` }, bg); el('circle', { r: 10 }, bd); const t2 = el('text', { y: 3.5 }, bd); t2.textContent = cnt; }
       compDraggable(bg, n.id, () => select({ type: 'node', id: n.id }), () => { drill = ['comp', n.id]; drill.layerOrigin = only; goTo(drill); });
     }
@@ -784,14 +824,78 @@ function memberNotes(id) {
     <textarea data-memnote="${esc(id)}" placeholder="Commenter ce membre…"></textarea>
     <div class="row"><button class="btn" data-memadd="${esc(id)}">Commenter</button></div></div>`;
 }
+let reviewTab = 'files';
+let fullPanel = false;
+const collapsedFiles = new Set();
+let lineDraft = null;   // { file, side, line } being commented
+
+/** Real diff lines (from git) covering a member: new-side range and/or old-side range. */
+function memberPatch(n, file, m) {
+  const f = n.review.files.find(x => x.file === file);
+  if (!f || !f.hunks) return null;
+  const len = t => (t ? t.split('\n').length : 0);
+  const ns = m.status !== 'removed' ? m.line : null, ne = ns && ns + len(m.after) - 1;
+  const os = m.lineBefore || (m.status === 'removed' ? m.line : null), oe = os && os + len(m.before) - 1;
+  const out = [];
+  for (const h of f.hunks) for (const l of h.lines) {
+    const inNew = ns && l.n !== undefined && l.n >= ns && l.n <= ne;
+    const inOld = os && l.o !== undefined && l.o >= os && l.o <= oe;
+    if (inNew || inOld) out.push(l);
+  }
+  return out.some(l => l.t !== ' ') ? out : null;
+}
+
+function diffRows(lines, file, nodeId) {
+  let html = '';
+  for (const l of lines) {
+    const side = l.t === '-' ? 'old' : 'new', num = l.t === '-' ? l.o : l.n;
+    const key = `${file}|${side}|${num}`;
+    const notes = S.notes.filter(x => x.target.type === 'line' && x.target.file === file && x.target.side === side && x.target.line === num);
+    html += `<div class="dl ${l.t === '+' ? 'add' : l.t === '-' ? 'del' : ''}"><button class="lno" data-line="${esc(key)}" title="Commenter cette ligne">${l.o ?? ''}</button><button class="lno" data-line="${esc(key)}" title="Commenter cette ligne">${l.n ?? ''}</button><span class="sg">${l.t === ' ' ? '' : l.t}</span><span class="cd">${esc(l.s) || ' '}</span></div>`;
+    for (const nt of notes) html += `<div class="lnote notes"><div class="note ${nt.status}"><p>${esc(nt.text)}</p><div class="meta"><button data-act="toggle" data-id="${nt.id}">${nt.status === 'resolved' ? 'Rouvrir' : 'Résolu'}</button><button data-act="del" data-id="${nt.id}">Supprimer</button></div></div></div>`;
+    if (lineDraft && lineDraft.key === key) html += `<div class="lnote"><textarea id="lineText" placeholder="Commentaire sur la ligne ${num}…"></textarea><div class="row"><button class="btn" id="lineCancel">Annuler</button><button class="btn primary" id="lineAdd" data-node="${esc(nodeId)}" data-code="${esc(l.s)}">Commenter</button></div></div>`;
+  }
+  return html;
+}
+
+function filesBlock(n) {
+  const r = n.review;
+  let html = '';
+  for (const f of r.files) {
+    const parts = f.file.split('/'), name = parts.pop(), dir = parts.join('/');
+    const open = !collapsedFiles.has(f.file);
+    const a = f.added || 0, d = f.removed || 0, tot = Math.max(1, a + d);
+    const bar = Array.from({ length: 5 }, (_, i) => `<i class="${i < Math.round(a / tot * 5) ? 'a' : i < Math.round(a / tot * 5) + Math.round(d / tot * 5) ? 'd' : ''}"></i>`).join('');
+    html += `<div class="file"><button class="file-head" data-file="${esc(f.file)}"><span class="chev">${open ? '▾' : '▸'}</span>
+      ${f.status !== 'modified' ? `<span class="tag ${f.status}">${f.status === 'added' ? 'nouveau' : 'supprimé'}</span>` : ''}
+      <span class="fname"><span class="fdir">${esc(dir ? dir.replace(/^.*?src\/[^/]+\/(kotlin|java)\//, '') + '/' : '')}</span><b>${esc(name)}</b></span>
+      <span class="fstat"><span class="a">+${a}</span> <span class="d">−${d}</span><span class="bar">${bar}</span></span></button>`;
+    if (open) {
+      if (!f.hunks) html += '<p class="muted" style="padding:8px 10px;margin:0">Diff indisponible.</p>';
+      else {
+        html += '<div class="diff">';
+        for (const h of f.hunks) {
+          html += `<div class="hunk">@@ -${h.oldStart} +${h.newStart} @@ ${esc(h.header)}</div>`;
+          html += diffRows(h.lines, f.file, n.id);
+        }
+        if (f.truncated) html += '<div class="hunk">… diff tronqué (fichier trop long)</div>';
+        html += '</div>';
+      }
+    }
+    html += '</div>';
+  }
+  return html;
+}
+
 function reviewBlock(n) {
   const r = n.review;
-  if (!r || !r.classes.length) return n.status === 'changed' ? '<h3>Revue du code</h3><p class="muted">Pas de changement de déclaration (imports, commentaires ou mise en forme).</p>' : '';
+  if (!r) return '';
   const c = r.counts;
-  let html = `<h3>Revue du code</h3><div class="review-sum">
-    ${c.added ? `<span class="chip add">${c.added} ajout${c.added > 1 ? 's' : ''}</span>` : ''}
-    ${c.modified ? `<span class="chip chg">${c.modified} modifié${c.modified > 1 ? 's' : ''}</span>` : ''}
-    ${c.removed ? `<span class="chip rem">${c.removed} supprimé${c.removed > 1 ? 's' : ''}</span>` : ''}</div>`;
+  const fa = r.files.reduce((x, f) => x + (f.added || 0), 0), fr = r.files.reduce((x, f) => x + (f.removed || 0), 0);
+  let html = `<div class="rev-head"><h3>Revue du code</h3><button class="btn small" id="fullToggle">${fullPanel ? 'Réduire' : 'Plein écran'}</button></div>
+    <div class="tabs"><button data-tab="files" class="${reviewTab === 'files' ? 'on' : ''}">Diff des fichiers <span class="a">+${fa}</span> <span class="d">−${fr}</span></button><button data-tab="classes" class="${reviewTab === 'classes' ? 'on' : ''}">Par classe ${c.added || c.modified || c.removed ? `<span class="a">+${c.added}</span> <span class="m">~${c.modified}</span> <span class="d">−${c.removed}</span>` : ''}</button></div>`;
+  if (reviewTab === 'files') return html + filesBlock(n);
+  if (!r.classes.length) return html + '<p class="muted">Pas de changement de déclaration (imports, commentaires ou mise en forme). Regarde le diff des fichiers.</p>';
   for (const cls of r.classes) {
     const changed = cls.members.filter(m => m.status !== 'unchanged');
     const same = cls.members.filter(m => m.status === 'unchanged');
@@ -811,7 +915,7 @@ function reviewBlock(n) {
       if (open) {
         html += `<div class="mem-detail">
           ${m.signatureBefore ? sigDiff(m.signatureBefore, m.signature) : ''}
-          ${(m.before || m.after) ? codeBlock(lineDiff(m.before || '', m.after || '')) : ''}
+          ${(() => { const real = memberPatch(n, cls.file, m); return real ? `<div class="diff">${diffRows(real, cls.file, n.id)}</div>` : (m.before || m.after) ? codeBlock(lineDiff(m.before || '', m.after || '')) : ''; })()}
           ${memberNotes(id)}</div>`;
       }
     }
@@ -843,8 +947,9 @@ function renderPanelKeepScroll() {
 
 function renderPanel() {
   const P = $('panel');
-  const wide = selected && selected.type === 'node' && D.nodes[selected.id].review && D.nodes[selected.id].review.classes.length;
+  const wide = selected && selected.type === 'node' && D.nodes[selected.id].review && D.nodes[selected.id].review.files.length;
   document.querySelector('aside').classList.toggle('aside-wide', !!wide);
+  document.body.classList.toggle('full-review', !!(wide && fullPanel));
   if (!selected) {
     const changedEdges = Object.values(D.edges).filter(e => e.status !== 'unchanged');
     P.innerHTML = `<div class="empty-state">
@@ -880,6 +985,28 @@ function renderPanel() {
   P.querySelectorAll('[data-mem]').forEach(row => row.addEventListener('click', () => {
     const id = row.dataset.mem; expanded.has(id) ? expanded.delete(id) : expanded.add(id); renderPanelKeepScroll();
   }));
+  P.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => { reviewTab = b.dataset.tab; renderPanelKeepScroll(); }));
+  P.querySelectorAll('[data-file]').forEach(b => b.addEventListener('click', () => { const f = b.dataset.file; collapsedFiles.has(f) ? collapsedFiles.delete(f) : collapsedFiles.add(f); renderPanelKeepScroll(); }));
+  const ft = $('fullToggle');
+  if (ft) ft.addEventListener('click', () => { fullPanel = !fullPanel; renderPanelKeepScroll(); });
+  P.querySelectorAll('[data-line]').forEach(b => b.addEventListener('click', () => {
+    const [file, side, line] = b.dataset.line.split('|');
+    lineDraft = lineDraft && lineDraft.key === b.dataset.line ? null : { key: b.dataset.line, file, side, line: +line };
+    renderPanelKeepScroll();
+    const ta = $('lineText'); if (ta) ta.focus();
+  }));
+  const la = $('lineAdd');
+  if (la) {
+    const ta = $('lineText');
+    const submit = () => {
+      const text = ta.value.trim(); if (!text) return;
+      S.notes.push({ id: 'n' + Date.now().toString(36), target: { type: 'line', node: la.dataset.node, file: lineDraft.file, side: lineDraft.side, line: lineDraft.line, code: la.dataset.code }, text, status: 'open', createdAt: new Date().toISOString(), rev: D.toInfo.label });
+      lineDraft = null; save(); renderHeader(); render(); toast('Commentaire ajouté');
+    };
+    la.addEventListener('click', submit);
+    $('lineCancel').addEventListener('click', () => { lineDraft = null; renderPanelKeepScroll(); });
+    ta.addEventListener('keydown', ev => { if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) submit(); if (ev.key === 'Escape') { lineDraft = null; renderPanelKeepScroll(); } });
+  }
   P.querySelectorAll('[data-showall]').forEach(b => b.addEventListener('click', () => {
     const id = b.dataset.showall; showAll.has(id) ? showAll.delete(id) : showAll.add(id); renderPanelKeepScroll();
   }));
@@ -1021,6 +1148,8 @@ function notesMarkdown() {
       const e = D.edges[n.target.id];
       md += `- **Dépendance \`${e ? e.from + ' → ' + e.to : n.target.id}\`** : ${n.text}\n`;
       if (e) { const files = [...new Set(e.refs.map(r => r.file))]; md += files.map(f => `  - vient de \`${f}\``).join('\n') + '\n'; }
+    } else if (n.target.type === 'line') {
+      md += `- **\`${n.target.file}\` ligne ${n.target.line}${n.target.side === 'old' ? ' (ligne supprimée)' : ''}** (\`${(n.target.code || '').trim()}\`) : ${n.text}\n`;
     } else if (n.target.type === 'member') {
       md += `- **\`${n.target.label}\`** (\`${n.target.file}\`, ligne ${n.target.line}, \`${n.target.signature}\`) : ${n.text}\n`;
     } else md += `- **Module \`${n.target.id}\`** : ${n.text}\n`;

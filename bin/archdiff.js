@@ -5,6 +5,7 @@ const path = require('path');
 const http = require('http');
 const { execFileSync } = require('child_process');
 const { extractGraph, diffGraphs, WORKTREE } = require('../src/graph');
+const { filePatches } = require('../src/patch');
 
 const VIEWER = path.join(__dirname, '..', 'viewer', 'index.html');
 
@@ -77,6 +78,14 @@ function compute(repo, from, to, opt) {
   const a = extractGraph({ ...common, rev: from, root: common.root ?? b.root });
   const rules = readJson(path.join(stateDir(repo), 'rules.json'), {});
   const d = diffGraphs(a, b, rules);
+  // Attach the real git diff of every changed file to the module's review.
+  const changed = [];
+  for (const n of Object.values(d.nodes)) if (n.review) for (const f of n.review.files) changed.push(f.file);
+  const patches = filePatches(repo, from, to, changed);
+  for (const n of Object.values(d.nodes)) if (n.review) for (const f of n.review.files) {
+    const p = patches[f.file];
+    if (p) Object.assign(f, p);
+  }
   d.fromInfo = describeRev(repo, from);
   d.toInfo = describeRev(repo, to);
   d.repoName = path.basename(path.resolve(repo));
@@ -103,6 +112,7 @@ function notesMarkdown(repo, all) {
   md += 'Chaque commentaire vise un module (package Kotlin), une dépendance entre modules, ou une classe / méthode / propriété précise.\n\n';
   for (const n of list) {
     const target = n.target.type === 'edge' ? `dépendance \`${n.target.id.replace('->', ' → ')}\``
+      : n.target.type === 'line' ? `\`${n.target.file}\` ligne ${n.target.line}${n.target.side === 'old' ? ' (ancienne version)' : ''} : \`${(n.target.code || '').trim()}\``
       : n.target.type === 'member' ? `\`${n.target.label}\` (\`${n.target.file}\` ligne ${n.target.line}, \`${n.target.signature}\`)`
       : `module \`${n.target.id}\``;
     md += `- [${n.status === 'resolved' ? 'x' : ' '}] **${target}** (${n.id}) : ${n.text}\n`;

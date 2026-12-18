@@ -222,6 +222,7 @@ function diffMembers(before, after) {
     else if (norm(o.text) !== norm(m.text)) status = 'body';
     const entry = { key, kind: m.kind, name: m.name, signature: m.signature, visibility: m.visibility, line: m.line, status };
     if (o && o.signature !== m.signature) entry.signatureBefore = o.signature;
+    if (o) entry.lineBefore = o.line;
     if (status !== 'unchanged') { entry.after = cap(m.text); if (o) entry.before = cap(o.text); }
     out.push(entry);
   }

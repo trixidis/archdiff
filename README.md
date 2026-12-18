@@ -51,7 +51,11 @@ Options : `--depth N` (finesse des modules, 2 par défaut), `--root com.ma.app`,
 
 ### Revue du code
 
-Clique un module modifié : le panneau s'élargit et liste, **classe par classe**, ce qui a bougé :
+Clique un module modifié : le panneau s'élargit, avec deux onglets (et un bouton **Plein écran** pour relire confortablement).
+
+**Diff des fichiers** : le vrai `git diff` de chaque fichier du module, avec les numéros de ligne avant/après, les lignes ajoutées en vert et supprimées en rouge, et le total `+/−` par fichier. **Clique un numéro de ligne pour commenter cette ligne**, comme dans une pull request.
+
+**Par classe** : classe par classe, ce qui a bougé :
 
 | Étiquette | Sens |
 |---|---|
@@ -59,7 +63,7 @@ Clique un module modifié : le panneau s'élargit et liste, **classe par classe*
 | `SIGNATURE` | paramètres, type de retour, visibilité ou modificateurs changés (ancienne et nouvelle signature affichées) |
 | `CODE MODIFIÉ` | même signature, corps différent |
 
-Clique une ligne pour voir le **diff du code de ce membre** et le commenter. Les paramètres `val`/`var` du constructeur comptent comme des propriétés, les fonctions de haut niveau (`@Composable` par exemple) sont regroupées par fichier, et une classe déplacée d'un fichier à l'autre dans le même module est reconnue par son nom. Les boîtes du diagramme affichent le total `+ajouts ~modifs −suppressions`.
+Clique une ligne pour voir le **diff de ce membre** (les mêmes lignes que le diff Git, avec leurs numéros) et le commenter. Les paramètres `val`/`var` du constructeur comptent comme des propriétés, les fonctions de haut niveau (`@Composable` par exemple) sont regroupées par fichier, et une classe déplacée d'un fichier à l'autre dans le même module est reconnue par son nom. Les boîtes du diagramme affichent le total `+ajouts ~modifs −suppressions`.
 - **Changements seulement** (coché par défaut s'il y a des changements) : masque ce qui n'a pas bougé.
 
 ## Les fichiers dans ton projet
