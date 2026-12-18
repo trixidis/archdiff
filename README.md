@@ -102,6 +102,7 @@ Pour chaque module modifié, archdiff sépare ce que **les autres modules voient
 
 - **Double-clic** sur le titre d'un cadre : ouvre cette couche seule. **Double-clic** sur une boîte : ouvre le module, une boîte par classe avec ses propriétés et méthodes.
 - **Échap** (ou ←) : remonte d'un niveau. Le fil d'Ariane en haut à gauche permet aussi de remonter.
+- **Clic sur une ligne d'une boîte** (une classe, une méthode, une propriété) : sa fiche s'ouvre dans le panneau, avec sa signature avant/après, son **diff** (les vraies lignes Git, numérotées), le bouton « Voir dans le diff du fichier », les modules qui l'importent si son API change, et ses commentaires. Une classe affiche la liste de ses membres, chacun cliquable. Un membre inchangé montre son code.
 - **Regrouper les flèches** : une seule flèche par paire de couches, avec le nombre de dépendances.
 - Dans une boîte, le vert signale un ajout, le rouge barré une suppression, l'orange une modification. Clique une méthode en orange pour ouvrir son diff.
 

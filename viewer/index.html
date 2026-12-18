@@ -272,6 +272,17 @@ svg.blasting .edge.blast-edge path.vis { stroke: var(--warn); stroke-width: 2.5;
 .comp.blast-1 rect.cb, .node.blast-1 rect.box { stroke: var(--changed) !important; stroke-width: 2 !important; }
 .comp.blast-2 rect.cb, .node.blast-2 rect.box { stroke: var(--changed) !important; stroke-dasharray: 4 3 !important; }
 svg.blasting .comp.ctx { opacity: 1; }
+.back { border: none; background: none; padding: 0; color: var(--ink-2); font-size: 13px; margin-bottom: 6px; }
+.back:hover { color: var(--focus); }
+.crumbline { font-size: 12.5px; margin-bottom: 2px; }
+.card-tags { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
+.card-diff { border: 1px solid var(--line); border-radius: 8px; margin: 6px 0 10px; }
+.ln-selbg { fill: var(--focus); opacity: .16; }
+.ln.ln-sel { fill: var(--focus) !important; font-weight: 800; }
+.ln.clickable { cursor: pointer; }
+.ln.clickable:hover { fill: var(--focus); text-decoration: underline; }
+.dl.flash { animation: flash 1.6s ease-out; }
+@keyframes flash { 0%, 30% { box-shadow: inset 4px 0 0 var(--focus); background: var(--note-bg); } 100% { box-shadow: none; } }
 .toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: var(--ink); color: var(--panel); padding: 8px 14px; border-radius: 8px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 10; }
 .toast.on { opacity: 1; }
 #err { padding: 24px; color: var(--warn); }
@@ -589,17 +600,30 @@ function levels() {
 function compLines(n) {
   const lines = [];
   for (const c of n.outline || []) {
-    if (c.kind === 'file') for (const m of c.members) lines.push({ text: m.kind === 'fun' ? m.name + '()' : m.name, status: m.status, kind: m.kind });
-    else if (!c.name.includes('.')) lines.push({ text: c.name, status: c.status, kind: 'class' });
+    if (c.kind === 'file') for (const m of c.members) lines.push({ text: m.kind === 'fun' ? m.name + '()' : m.name, status: m.status, kind: m.kind, ref: { cls: c.key, name: m.name, kind: m.kind } });
+    else if (!c.name.includes('.')) lines.push({ text: c.name, status: c.status, kind: 'class', ref: { cls: c.key, kind: 'class' } });
   }
   return lines;
 }
 /** Lines inside a class box (drill-down into one component). */
 function classLines(c) {
-  return c.members.map(m => ({ text: m.kind === 'fun' ? m.name + '()' : m.kind === 'init' || m.kind === 'constructor' ? m.name : m.name, status: m.status, kind: m.kind, member: m }));
+  return c.members.map(m => ({ text: m.kind === 'fun' ? m.name + '()' : m.name, status: m.status, kind: m.kind, member: m, ref: { cls: c.key, name: m.name, kind: m.kind } }));
 }
 const trunc = (t, n = 30) => t.length > n ? t.slice(0, n - 1) + '…' : t;
 const statusShort = st => st === 'signature' || st === 'body' ? 'changed' : st;
+
+/** Does a box line point at the member or class shown in the panel? Box ids: module id, or "module::classKey" in class view. */
+function refSelected(boxId, ref) {
+  if (!selected || (selected.type !== 'member' && selected.type !== 'class')) return false;
+  const nodeId = boxId.split('::')[0];
+  if (selected.node !== nodeId || selected.cls !== ref.cls) return false;
+  return selected.type === 'class' ? ref.kind === 'class' : ref.name === selected.name && ref.kind === selected.kind;
+}
+function openRef(nodeId, ref) {
+  if (ref.toggle) { expandedFrames.has(ref.toggle) ? expandedFrames.delete(ref.toggle) : expandedFrames.add(ref.toggle); render(); return; }
+  if (ref.kind === 'class') select({ type: 'class', node: nodeId, cls: ref.cls });
+  else select({ type: 'member', node: nodeId, cls: ref.cls, name: ref.name, kind: ref.kind });
+}
 
 /** Small "API" pill: red when the public API breaks, green when it only grows. */
 function apiPill(parent, x, y, kind) {
@@ -629,9 +653,11 @@ function drawBox(parent, { id, x, y, w, title, kind, level, lines, status, color
   const tt = el('text', { x: w / 2, y: kind ? 32 : 27, class: 'ct' }, g); tt.textContent = trunc(title, 26);
   if (!compact) el('line', { x1: 8, x2: w - 8, y1: HEAD - 6, y2: HEAD - 6, class: 'sep', stroke: `color-mix(in srgb, ${color} 50%, var(--line))` }, g);
   shown.forEach((l, i) => {
-    const t = el('text', { x: w / 2, y: HEAD + 8 + i * LH, class: `ln ${statusShort(l.status)} k-${l.kind}${onLine && l.member && l.status !== 'unchanged' ? ' clickable' : ''}` }, g);
+    const isSel = l.ref && refSelected(id, l.ref);
+    if (isSel) el('rect', { x: 6, y: HEAD - 4 + i * LH, width: w - 12, height: LH, rx: 4, class: 'ln-selbg' }, g);
+    const t = el('text', { x: w / 2, y: HEAD + 8 + i * LH, class: `ln ${statusShort(l.status)} k-${l.kind}${onLine && l.ref ? ' clickable' : ''}${isSel ? ' ln-sel' : ''}` }, g);
     t.textContent = trunc(l.text, 32);
-    if (onLine && l.member && l.status !== 'unchanged') t._onLine = () => onLine(l);
+    if (onLine && l.ref) t._onLine = () => onLine(l);
   });
   if (lines.length > maxLines) { const t = el('text', { x: w / 2, y: HEAD + 8 + shown.length * LH, class: 'ln more' }, g); t.textContent = `… ${lines.length - maxLines} de plus`; }
   const tip = el('title', {}, g); tip.textContent = title;
@@ -775,7 +801,7 @@ function renderComponents() {
     for (const b of f.boxes) {
       const n = b.n;
       compRects[n.id] = { x: b.pos.x, y: b.pos.y, w: BW, h: b.h, layer: f.layer, ox: f.ox, oy: f.oy, posKey: b.posKey };
-      const { g: bg } = drawBox(gN, { id: n.id, x: b.pos.x, y: b.pos.y, w: BW, title: nodeLabel(n), level: lv[n.id], lines: b.ctx ? [] : b.lines, compact: b.ctx, api: apiKind(n), status: (n.status === 'changed' ? '' : n.status) + (b.ctx ? ' ctx' : ''), color: f.color, selected: selected && selected.type === 'node' && selected.id === n.id, dim: focus && !neighbours.has(n.id), counts: n.review && n.review.counts, maxLines: b.maxLines });
+      const { g: bg } = drawBox(gN, { id: n.id, x: b.pos.x, y: b.pos.y, w: BW, title: nodeLabel(n), level: lv[n.id], lines: b.ctx ? [] : b.lines, compact: b.ctx, api: apiKind(n), onLine: l => openRef(n.id, l.ref), status: (n.status === 'changed' ? '' : n.status) + (b.ctx ? ' ctx' : ''), color: f.color, selected: selected && selected.type === 'node' && selected.id === n.id, dim: focus && !neighbours.has(n.id), counts: n.review && n.review.counts, maxLines: b.maxLines });
       const cnt = openNotes('node', n.id).length + S.notes.filter(x => x.status !== 'resolved' && (x.target.type === 'member' || x.target.type === 'line') && x.target.node === n.id).length;
       if (cnt) { const bd = el('g', { class: 'badge', transform: `translate(${BW - 2},${b.h - 2})` }, bg); el('circle', { r: 10 }, bd); const t2 = el('text', { y: 3.5 }, bd); t2.textContent = cnt; }
       if (n.api) {
@@ -870,10 +896,13 @@ function renderClassView(gN, gL) {
   const placed = [];
   for (const c of classes) {
     let lines = classLines(c);
+    const memKey = 'mem:' + n.id + '::' + c.key;
     if (imp && c.status === 'changed') {
       const same = lines.filter(l => l.status === 'unchanged').length;
-      lines = lines.filter(l => l.status !== 'unchanged');
-      if (same) lines.push({ text: `+ ${same} inchangé${same > 1 ? 's' : ''}`, status: 'more', kind: 'more' });
+      if (!expandedFrames.has(memKey)) {
+        lines = lines.filter(l => l.status !== 'unchanged');
+        if (same) lines.push({ text: `+ ${same} inchangé${same > 1 ? 's' : ''} ▸`, status: 'more', kind: 'more', ref: { toggle: memKey } });
+      } else if (same) lines.push({ text: '◂ replier', status: 'more', kind: 'more', ref: { toggle: memKey } });
     }
     const h = HEAD + Math.max(1, lines.length) * LH + PAD;
     if (x + BW > MAXROW && x > FPAD) { x = FPAD; y += rowH + GAP; rowH = 0; }
@@ -898,9 +927,9 @@ function renderClassView(gN, gL) {
     const { g: bg } = drawBox(gN, {
       id: p.key, x: p.pos.x, y: p.pos.y, w: BW, title: p.c.kind === 'file' ? p.c.name : p.c.name.split('.').pop(), kind: p.c.kind === 'file' ? 'niveau fichier' : p.c.kind,
       lines: p.lines, status: p.c.status === 'changed' ? '' : p.c.status, color, counts, maxLines: 200, api: rc && rc.api,
-      onLine: l => { if (!rc) return; const m = rc.members.find(x => x.name === l.member.name && x.kind === l.member.kind); if (!m || m.status === 'unchanged') return; expanded.add(`${n.id}::${rc.key}::${m.key}`); selected = { type: 'node', id: n.id }; renderPanel(); scrollToClass(rc.key, m.key); },
+      onLine: l => openRef(n.id, l.ref),
     });
-    compDraggable(bg, p.key, () => { selected = { type: 'node', id: n.id }; renderPanel(); if (rc) scrollToClass(rc.key); }, null);
+    compDraggable(bg, p.key, () => select({ type: 'class', node: n.id, cls: p.c.key }), null);
   }
 }
 function scrollToClass(clsKey, memKey) {
@@ -1071,6 +1100,66 @@ function radiusText(n) {
   return `${plural(a.breaking, 'changement')} cassant${a.breaking > 1 ? 's' : ''} · ${plural(a.additive, 'ajout')} · utilisé par ${plural(a.dependents.length, 'module')}${a.transitive.length > a.dependents.length ? ` (${a.transitive.length} en indirect)` : ''}${users ? ` · ${users} import${users > 1 ? 'ent' : 'e'} ce qui change` : ''}`;
 }
 const API_FR = { added: 'ajouté', removed: 'supprimé', changed: 'modifié', published: 'devient public', hidden: "n'est plus public" };
+// ---------- member & class cards (click on a line in a box) ----------
+function lookupMember(sel) {
+  const n = D.nodes[sel.node];
+  const rc = n.review && n.review.classes.find(c => c.key === sel.cls);
+  const rm = rc && rc.members.find(m => m.name === sel.name && m.kind === sel.kind);
+  const oc = (n.outline || []).find(c => c.key === sel.cls);
+  const om = oc && oc.members.find(m => m.name === sel.name && m.kind === sel.kind);
+  return { n, rc, rm, oc, om };
+}
+const KIND_FR = { fun: 'fonction', val: 'propriété (val)', var: 'propriété (var)', init: 'bloc init', constructor: 'constructeur' };
+function cardHead(n, oc, title, extra) {
+  const clsName = oc ? (oc.kind === 'file' ? oc.name : oc.name) : '';
+  return `<button class="back" data-node="${esc(n.id)}">← ${esc(isGradle() ? n.gradlePath : n.id)}</button>
+    <div class="muted crumbline">${esc(isGradle() ? n.gradlePath : n.id)}${clsName ? ' › ' + esc(clsName) : ''}</div>
+    <h2>${title}</h2><div class="card-tags">${extra}</div>`;
+}
+function memberPanel(sel) {
+  const { n, rc, rm, oc, om } = lookupMember(sel);
+  const status = rm ? rm.status : om ? om.status : 'unchanged';
+  const file = (rc || oc || {}).file || '';
+  const line = rm ? rm.line : null;
+  const tags = `<span class="mtag ${status}">${MEM_FR[status] || 'inchangé'}</span>${rm && rm.api ? `<span class="mtag api-${rm.api}">API ${rm.api === 'breaking' ? 'cassante' : 'ajout'}</span>` : ''}
+    <span class="muted">${KIND_FR[sel.kind] || sel.kind}${rm && rm.visibility && rm.visibility !== 'public' ? ' · ' + rm.visibility : ''} · <code>${esc(file.split('/').pop())}${line ? ':' + line : ''}</code></span>`;
+  let html = cardHead(n, oc, `<code>${esc(sel.name)}${sel.kind === 'fun' ? '()' : ''}</code>`, tags);
+  if (rm) {
+    html += '<h3>Signature</h3>' + (rm.signatureBefore ? sigDiff(rm.signatureBefore, rm.signature) : `<div class="code"><div data-s=" ">${esc(rm.signature)}</div></div>`);
+    if (status !== 'unchanged') {
+      const real = memberPatch(n, rc.file, rm);
+      html += `<h3>Diff</h3>${real ? `<div class="diff card-diff">${diffRows(real, rc.file, n.id)}</div>` : codeBlock(lineDiff(rm.before || '', rm.after || ''))}`;
+      if (real) html += `<button class="btn small" data-goto-file="${esc(rc.file)}" data-goto-line="${real.find(l => l.t !== ' ').n || real.find(l => l.t !== ' ').o}">Voir dans le diff du fichier</button>`;
+    } else if (rm.text) {
+      html += `<h3>Code <span class="muted">(inchangé dans cette PR)</span></h3><div class="code">${dedent(rm.text.split('\n')).map(l => `<div data-s=" ">${esc(l) || ' '}</div>`).join('')}</div>`;
+    }
+    const sym = oc && oc.kind === 'file' ? sel.name : (sel.cls || '').split('.')[0];
+    const users = n.api ? Object.entries(n.api.users).filter(([, syms]) => syms.includes(sym)).map(([u]) => u) : [];
+    if (rm.api && users.length) html += `<h3>Modules qui importent <code>${esc(sym)}</code></h3><div class="api-users"><div>${users.map(u => `<button class="dchip use" data-node="${esc(u)}">${esc(u)}</button>`).join('')}</div></div>`;
+    html += '<h3>Commentaires</h3>' + memberNotes(memberId(n.id, rc, rm));
+  } else {
+    html += `<p class="muted">${status === 'unchanged' ? "Pas modifié dans cette PR (la classe ne l'est pas non plus)." : 'Détail indisponible.'}</p>`;
+  }
+  return html;
+}
+function classPanel(sel) {
+  const n = D.nodes[sel.node];
+  const rc = n.review && n.review.classes.find(c => c.key === sel.cls);
+  const oc = (n.outline || []).find(c => c.key === sel.cls);
+  const c = rc || oc;
+  if (!c) return '<p class="muted">Classe introuvable.</p>';
+  const status = rc ? rc.status : oc.status;
+  const tags = `${status !== 'unchanged' ? `<span class="tag ${status}">${STATUS_FR[status]}</span>` : '<span class="mtag">inchangée</span>'}${rc && rc.api ? `<span class="mtag api-${rc.api}">API</span>` : ''}
+    <span class="muted">${esc(c.kind === 'file' ? 'déclarations de haut niveau' : c.kind)} · <code>${esc(c.file.split('/').pop())}${c.kind === 'file' ? '' : ':' + c.line}</code></span>`;
+  let html = cardHead(n, null, `<code>${esc(c.kind === 'file' ? c.file.split('/').pop() : c.name)}</code>`, tags);
+  if (rc && rc.signatureBefore) html += '<h3>Signature</h3>' + sigDiff(rc.signatureBefore, rc.signature);
+  else if (rc) html += `<h3>Signature</h3><div class="code"><div data-s=" ">${esc(rc.signature)}</div></div>`;
+  const members = (oc ? oc.members : rc.members);
+  html += `<h3>Membres (${members.length})</h3><div class="cls">${members.map(m => `<div class="mem ${m.status}" data-ref-name="${esc(m.name)}" data-ref-kind="${esc(m.kind)}" style="cursor:pointer"><span class="chev">›</span>${m.status !== 'unchanged' ? `<span class="mtag ${m.status}">${MEM_FR[m.status]}</span>` : ''}<code>${esc(m.name)}${m.kind === 'fun' ? '()' : ''}</code><span class="muted">${KIND_FR[m.kind] || m.kind}</span></div>`).join('')}</div>`;
+  if (c.kind !== 'file' && drill[0] !== 'comp') html += `<button class="btn small" id="openModule" style="margin-top:10px">Ouvrir le module</button>`;
+  return html;
+}
+
 function apiBlock(n) {
   if (!n.api) return n.review && n.review.files.length ? '<div class="api-box api-none"><b>API publique inchangée</b> : seuls des détails internes changent, sans effet sur les modules qui l\'utilisent.</div>' : '';
   const a = n.api, items = n.review.api;
@@ -1145,7 +1234,7 @@ function renderPanelKeepScroll() {
 
 function renderPanel() {
   const P = $('panel');
-  const wide = selected && selected.type === 'node' && D.nodes[selected.id].review && D.nodes[selected.id].review.files.length;
+  const wide = selected && ((selected.type === 'node' && D.nodes[selected.id].review && D.nodes[selected.id].review.files.length) || selected.type === 'member' || selected.type === 'class');
   document.querySelector('aside').classList.toggle('aside-wide', !!wide);
   document.body.classList.toggle('full-review', !!(wide && fullPanel));
   if (!selected) {
@@ -1158,6 +1247,10 @@ function renderPanel() {
         return mods.length ? `<h3>API publique modifiée</h3><ul>${mods.map(n => `<li class="dep" data-node="${esc(n.id)}"><span class="tag ${n.api.leaf ? '' : n.api.breaking ? 'violation' : 'added'}">${n.api.leaf ? 'sans risque' : n.api.breaking ? 'cassant' : 'ajout'}</span><span><code>${esc(n.id)}</code><br><span class="muted">${radiusText(n)}</span></span></li>`).join('')}</ul>` : ''; })()}
       ${(() => { const mods = Object.values(D.nodes).filter(n => n.review && n.review.classes.length); return mods.length ? `<h3>Code modifié</h3><ul>${mods.map(n => { const c = n.review.counts; return `<li class="dep" data-node="${esc(n.id)}"><span class="tag ${n.status}">${STATUS_FR[n.status]}</span><code>${esc(n.id)}</code><span class="muted">+${c.added} ~${c.modified} −${c.removed}</span></li>`; }).join('')}</ul>` : ''; })()}
       ${changedEdges.length ? `<h3>Dépendances modifiées</h3><ul>${changedEdges.map(e => `<li class="dep" data-edge="${esc(e.id)}"><span class="tag ${e.status}">${EDGE_FR[e.status]}</span><code>${esc(e.from)} → ${esc(e.to)}</code></li>`).join('')}</ul>` : '<h3>Dépendances</h3><p class="muted">Aucune dépendance ajoutée ou supprimée.</p>'}`;
+  } else if (selected.type === 'member') {
+    P.innerHTML = memberPanel(selected);
+  } else if (selected.type === 'class') {
+    P.innerHTML = classPanel(selected);
   } else if (selected.type === 'node') {
     const n = D.nodes[selected.id];
     const out = Object.values(D.edges).filter(e => e.from === n.id), inc = Object.values(D.edges).filter(e => e.to === n.id);
@@ -1184,6 +1277,14 @@ function renderPanel() {
   }
   P.querySelectorAll('[data-edge]').forEach(li => li.addEventListener('click', () => select({ type: 'edge', id: li.dataset.edge }, true)));
   P.querySelectorAll('[data-node]').forEach(li => li.addEventListener('click', () => select({ type: 'node', id: li.dataset.node })));
+  P.querySelectorAll('[data-ref-name]').forEach(r => r.addEventListener('click', () => select({ type: 'member', node: selected.node, cls: selected.cls, name: r.dataset.refName, kind: r.dataset.refKind })));
+  P.querySelectorAll('[data-goto-file]').forEach(b => b.addEventListener('click', () => {
+    const file = b.dataset.gotoFile, line = b.dataset.gotoLine, nodeId = selected.node;
+    reviewTab = 'files'; collapsedFiles.delete(file); select({ type: 'node', id: nodeId });
+    requestAnimationFrame(() => { const t = $('panel').querySelector(`[data-line^="${CSS.escape(file)}|"][data-line$="|${line}"]`); if (t) { t.scrollIntoView({ block: 'center', behavior: 'smooth' }); t.closest('.dl').classList.add('flash'); } });
+  }));
+  const om = $('openModule');
+  if (om) om.addEventListener('click', () => { const nodeId = selected.node; drill = ['comp', nodeId]; goTo(drill); });
   const bb = $('blastBtn');
   if (bb) bb.addEventListener('click', () => { const id = selected.id; blastPin = blastPin === id ? null : id; render(); requestAnimationFrame(() => fit(true)); });
   P.querySelectorAll('[data-mem]').forEach(row => row.addEventListener('click', () => {

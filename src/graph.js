@@ -307,6 +307,7 @@ function diffMembers(before, after) {
     if (o && o.signature !== m.signature) entry.signatureBefore = o.signature;
     if (o) entry.lineBefore = o.line;
     if (status !== 'unchanged') { entry.after = cap(m.text); if (o) entry.before = cap(o.text); }
+    else entry.text = m.text && m.text.split('\n').length <= 120 ? m.text : cap(m.text).split('\n').slice(0, 120).join('\n') + '\n…';
     out.push(entry);
   }
   for (const [key, o] of A) if (!B.has(key))
