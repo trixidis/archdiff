@@ -15,6 +15,12 @@ cd ~/projets/MonAppKotlin
 archdiff serve origin/main HEAD        # ouvre http://localhost:4747
 ```
 
+Pour voir à quoi ça ressemble sans projet sous la main :
+
+```bash
+node examples/demo.js --serve   # petite appli Kotlin fictive, deux commits, deux violations
+```
+
 | Commande | Ce qu'elle fait |
 |---|---|
 | `archdiff serve [FROM] [TO]` | Diagramme interactif. Par défaut `HEAD~1` → fichiers locaux non commités. |
