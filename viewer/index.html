@@ -283,6 +283,7 @@ svg.blasting .comp.ctx { opacity: 1; }
 .ln.clickable:hover { fill: var(--focus); text-decoration: underline; }
 .dl.flash { animation: flash 1.6s ease-out; }
 @keyframes flash { 0%, 30% { box-shadow: inset 4px 0 0 var(--focus); background: var(--note-bg); } 100% { box-shadow: none; } }
+.brand .ver { font-weight: 500; font-size: 11px; color: var(--ink-3); margin-left: 2px; }
 .toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: var(--ink); color: var(--panel); padding: 8px 14px; border-radius: 8px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 10; }
 .toast.on { opacity: 1; }
 #err { padding: 24px; color: var(--warn); }
@@ -301,7 +302,7 @@ svg.blasting .comp.ctx { opacity: 1; }
 </head>
 <body>
 <header>
-  <div class="brand">archdiff</div>
+  <div class="brand">archdiff <span class="ver">v__ARCHDIFF_VERSION__</span></div>
   <div class="range" id="range"></div>
   <div class="stats" id="stats"></div>
   <div class="spacer"></div>

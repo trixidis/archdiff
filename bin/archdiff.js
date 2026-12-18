@@ -152,7 +152,7 @@ function serve(repo, from, to, opt) {
     const send = (code, type, body) => { res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store' }); res.end(body); };
     try {
       const url = new URL(req.url, 'http://x');
-      if (req.method === 'GET' && url.pathname === '/') return send(200, 'text/html; charset=utf-8', fs.readFileSync(VIEWER));
+      if (req.method === 'GET' && url.pathname === '/') return send(200, 'text/html; charset=utf-8', fs.readFileSync(VIEWER, 'utf8').replace('__ARCHDIFF_VERSION__', require('../package.json').version));
       if (req.method === 'GET' && url.pathname === '/api/diff') {
         const f = url.searchParams.get('from') || from, t = url.searchParams.get('to') || to;
         return send(200, 'application/json', JSON.stringify(compute(repo, f, t, opt)));
@@ -186,6 +186,7 @@ function serve(repo, from, to, opt) {
 function main() {
   const [cmd, ...rest] = process.argv.slice(2);
   const { pos, opt } = parseArgs(rest);
+  if (cmd === '--version' || cmd === '-v' || cmd === 'version') { console.log(require('../package.json').version); return; }
   if (!cmd || opt.h || opt.help) { process.stdout.write(HELP); return; }
   const repo = path.resolve(opt.repo || '.');
   const to = pos[1] || WORKTREE;
@@ -228,7 +229,7 @@ function main() {
     case 'export': {
       const d = compute(repo, from, to, opt);
       const payload = JSON.stringify({ diff: d, state: loadState(repo) }).replace(/</g, '\\u003c');
-      const html = fs.readFileSync(VIEWER, 'utf8').replace('/*__ARCHDIFF_DATA__*/null', payload);
+      const html = fs.readFileSync(VIEWER, 'utf8').replace('/*__ARCHDIFF_DATA__*/null', payload).replace('__ARCHDIFF_VERSION__', require('../package.json').version);
       const out = opt.o || opt.out || 'archdiff.html';
       fs.writeFileSync(out, html);
       console.log(`Exporté : ${out}`);
