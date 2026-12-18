@@ -448,6 +448,7 @@ function boxExit(cx, cy, tx, ty) {
 
 // ---------- render ----------
 function render() {
+  applyAsideWidth();
   renderHeader();
   if (mode === 'graph') { renderLinks(); renderNodes(); }
   else renderComponents();
@@ -455,7 +456,8 @@ function render() {
   applyView();
   renderPanel();
   requestAnimationFrame(renderMinimap);
-  if (blastPin) showBlast(blastPin);
+  // Always reset: a hover highlight must not survive a redraw (e.g. double-click into a module).
+  showBlast(blastPin);
 }
 
 function focusSet() {
@@ -894,6 +896,10 @@ function renderClassView(gN, gL) {
   const g = el('g', { class: 'frame' }, gL);
   let x = FPAD, y = FPAD + 30, rowH = 0;
   const placed = [];
+  // As many columns as fit at ~125 % zoom in the visible area, so class contents stay readable.
+  const stageW = $('stage').clientWidth || 900;
+  const cols = Math.max(1, Math.min(6, Math.floor((stageW - 60) / 1.25 / (BW + GAP))));
+  let col = 0;
   for (const c of classes) {
     let lines = classLines(c);
     const memKey = 'mem:' + n.id + '::' + c.key;
@@ -905,7 +911,8 @@ function renderClassView(gN, gL) {
       } else if (same) lines.push({ text: '◂ replier', status: 'more', kind: 'more', ref: { toggle: memKey } });
     }
     const h = HEAD + Math.max(1, lines.length) * LH + PAD;
-    if (x + BW > MAXROW && x > FPAD) { x = FPAD; y += rowH + GAP; rowH = 0; }
+    if (col === cols) { x = FPAD; y += rowH + GAP; rowH = 0; col = 0; }
+    col++;
     const key = n.id + '::' + c.key, posKey = (imp ? 'impact:' : '') + key;
     const pos = (S.cpos && S.cpos[posKey]) || { x, y };
     placed.push({ c, lines, pos, h, key, posKey });
@@ -944,6 +951,7 @@ function scrollToClass(clsKey, memKey) {
 let blastPin = null;   // module whose impact stays highlighted (from the panel button)
 function showBlast(id) {
   const root = $('svg');
+  if (mode === 'comp' && drill[0] === 'comp') id = null; // inside a module the boxes are classes: nothing to highlight
   root.classList.toggle('blasting', !!id);
   const n = id && D.nodes[id];
   const direct = new Set(n && n.api ? n.api.dependents : []), trans = new Set(n && n.api ? n.api.transitive : []), users = new Set(n && n.api ? Object.keys(n.api.users) : []);
@@ -1232,11 +1240,16 @@ function renderPanelKeepScroll() {
   sc.scrollTop = top;
 }
 
-function renderPanel() {
-  const P = $('panel');
+/** Panel width depends on the selection; set it before drawing so the board measures its real width. */
+function applyAsideWidth() {
   const wide = selected && ((selected.type === 'node' && D.nodes[selected.id].review && D.nodes[selected.id].review.files.length) || selected.type === 'member' || selected.type === 'class');
   document.querySelector('aside').classList.toggle('aside-wide', !!wide);
   document.body.classList.toggle('full-review', !!(wide && fullPanel));
+}
+
+function renderPanel() {
+  const P = $('panel');
+  applyAsideWidth();
   if (!selected) {
     const changedEdges = Object.values(D.edges).filter(e => e.status !== 'unchanged');
     P.innerHTML = `<div class="empty-state">
