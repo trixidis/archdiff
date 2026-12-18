@@ -229,6 +229,19 @@ textarea:focus { outline: 2px solid var(--note); outline-offset: -1px; }
 body.full-review #stage { display: none; }
 body.full-review aside { width: 100% !important; max-width: none !important; border-left: none; }
 body.full-review aside .scroll { max-width: 1100px; margin: 0 auto; width: 100%; }
+.navbox { position: absolute; right: 12px; bottom: 12px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; z-index: 2; }
+.mm-wrap { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 4px; }
+#minimap { display: block; cursor: pointer; touch-action: none; }
+.mm-view { fill: color-mix(in srgb, var(--focus) 10%, transparent); stroke: var(--focus); stroke-width: 1.5; pointer-events: none; }
+#stage.no-mm .mm-wrap { display: none; }
+.zbar { display: flex; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 3px; gap: 2px; }
+.zbar button { border: none; background: none; min-width: 30px; height: 30px; border-radius: 7px; font-size: 16px; color: var(--ink-2); padding: 0 6px; }
+.zbar button:hover { background: var(--canvas); color: var(--ink); }
+.zbar .zpct { font-size: 12.5px; font-variant-numeric: tabular-nums; min-width: 56px; }
+.zbar .znav { font-size: 12px; }
+.zsep { width: 1px; height: 18px; background: var(--line); margin: 0 2px; }
+#stage svg#svg.space, #stage svg#svg.space * { cursor: grab !important; }
+#stage svg#svg.panning, #stage svg#svg.panning * { cursor: grabbing !important; }
 .toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: var(--ink); color: var(--panel); padding: 8px 14px; border-radius: 8px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 10; }
 .toast.on { opacity: 1; }
 #err { padding: 24px; color: var(--warn); }
@@ -241,7 +254,7 @@ body.full-review aside .scroll { max-width: 1100px; margin: 0 auto; width: 100%;
   .dl .lno { width: 34px; }
   header { padding: 8px 16px; gap: 10px; }
   .rev span { max-width: 140px; }
-  .hint, .legend { display: none; }
+  .hint, .legend, .mm-wrap, .zbar .znav, .zbar .zsep, #mmToggle { display: none; }
 }
 </style>
 </head>
@@ -282,6 +295,18 @@ body.full-review aside .scroll { max-width: 1100px; margin: 0 auto; width: 100%;
       <span><i style="border-color:var(--edge)"></i>inchangée</span>
     </div>
     <div class="hint">Glisser : déplacer · Molette : zoom · Clic : détails et commentaires</div>
+    <div class="navbox">
+      <div class="mm-wrap"><svg id="minimap" width="200" height="130" viewBox="0 0 200 130"><g id="mmContent"></g><rect id="mmView" class="mm-view" x="0" y="0" width="0" height="0" rx="2"/></svg></div>
+      <div class="zbar">
+        <button id="zNav" class="znav" title="Mode de navigation">Auto</button>
+        <span class="zsep"></span>
+        <button id="mmToggle" title="Afficher / masquer la mini-carte">▣</button>
+        <button id="zFit" title="Tout afficher (Shift+1)">⤢</button>
+        <button id="zOut" title="Dézoomer (−)">−</button>
+        <button id="zPct" class="zpct" title="Revenir à 100 % (0)">100 %</button>
+        <button id="zIn" title="Zoomer (+)">+</button>
+      </div>
+    </div>
   </div>
   <aside><div class="scroll" id="panel"></div></aside>
 </main>
@@ -388,6 +413,7 @@ function render() {
   renderCrumbs();
   applyView();
   renderPanel();
+  requestAnimationFrame(renderMinimap);
 }
 
 function focusSet() {
@@ -1124,7 +1150,17 @@ function select(sel, center) {
 // ---------- interaction ----------
 function markNarrow() { const st = $('stage'); st.classList.toggle('narrow', st.clientWidth < 1000); }
 function applyView() {
-  markNarrow(); $('world').setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.k})`); $('gridbg').setAttribute('transform', `translate(${view.x % 24},${view.y % 24})`); }
+  markNarrow();
+  $('world').setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.k})`);
+  // Dot grid follows pan and zoom, like a whiteboard.
+  const gs = 24 * view.k, pat = $('grid');
+  pat.setAttribute('width', gs); pat.setAttribute('height', gs);
+  pat.querySelector('circle').setAttribute('cx', 1); pat.querySelector('circle').setAttribute('cy', 1);
+  pat.setAttribute('patternTransform', `translate(${view.x % gs},${view.y % gs})`);
+  $('gridbg').removeAttribute('transform');
+  const pct = $('zPct'); if (pct) pct.textContent = Math.round(view.k * 100) + ' %';
+  updateMinimapViewport();
+}
 function toWorld(cx, cy) { const r = $('svg').getBoundingClientRect(); return [(cx - r.left - view.x) / view.k, (cy - r.top - view.y) / view.k]; }
 
 function attachDrag(g, id) {
@@ -1152,26 +1188,189 @@ function attachDrag(g, id) {
 let raf = 0;
 function redrawEdgesSoon() { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; renderLinks(); }); }
 
+// ---------- Miro-like navigation ----------
+// Trackpad: two-finger scroll pans, pinch (ctrlKey wheel) zooms. Mouse wheel zooms.
+// Space + drag or middle-button drag pans from anywhere, even over boxes. Touch: one finger pans, two pinch.
+const ZMIN = 0.08, ZMAX = 3;
+let spaceDown = false, anim = 0;
+function zoomAt(k, mx, my) {
+  k = Math.min(ZMAX, Math.max(ZMIN, k));
+  view.x = mx - (mx - view.x) * k / view.k; view.y = my - (my - view.y) * k / view.k; view.k = k;
+  applyView();
+}
+function animateTo(target, ms = 220) {
+  cancelAnimationFrame(anim);
+  const from = { ...view }, t0 = performance.now();
+  const step = t => {
+    const p = Math.min(1, (t - t0) / ms), e = 1 - Math.pow(1 - p, 3);
+    view = { x: from.x + (target.x - from.x) * e, y: from.y + (target.y - from.y) * e, k: from.k + (target.k - from.k) * e };
+    applyView();
+    if (p < 1) anim = requestAnimationFrame(step);
+  };
+  anim = requestAnimationFrame(step);
+}
+function zoomBy(f) {
+  const r = $('svg').getBoundingClientRect(), mx = r.width / 2, my = r.height / 2;
+  const k = Math.min(ZMAX, Math.max(ZMIN, view.k * f));
+  animateTo({ k, x: mx - (mx - view.x) * k / view.k, y: my - (my - view.y) * k / view.k });
+}
+function isMouseWheel(ev) {
+  // Mouse wheels send whole "lines" or big integer steps on one axis; trackpads send small, smooth, often 2-axis deltas.
+  if (ev.deltaMode === 1) return true;
+  return ev.deltaX === 0 && Math.abs(ev.deltaY) >= 40 && Number.isInteger(ev.deltaY);
+}
+function startPan(ev, svg) {
+  const sx = ev.clientX, sy = ev.clientY, v0 = { ...view };
+  let moved = false;
+  cancelAnimationFrame(anim);
+  svg.classList.add('panning'); svg.setPointerCapture(ev.pointerId);
+  const move = e2 => { if (Math.hypot(e2.clientX - sx, e2.clientY - sy) > 3) moved = true; view.x = v0.x + e2.clientX - sx; view.y = v0.y + e2.clientY - sy; applyView(); };
+  const up = () => { svg.classList.remove('panning'); svg.removeEventListener('pointermove', move); svg.removeEventListener('pointerup', up); svg.removeEventListener('pointercancel', up); return moved; };
+  svg.addEventListener('pointermove', move); svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
+  return () => moved;
+}
 function initPanZoom() {
   const svg = $('svg');
+  const touches = new Map();
+  let pinch = null;
+  svg.addEventListener('mousedown', ev => { if (ev.button === 1) ev.preventDefault(); }); // no browser autoscroll
+  // Capture phase: space/middle-button pans even when the pointer is over a box.
   svg.addEventListener('pointerdown', ev => {
-    if (ev.target.closest('.node, .edge, .fold, .fhit')) return;
-    const sx = ev.clientX, sy = ev.clientY, v0 = { ...view };
-    let moved = false;
-    svg.classList.add('panning'); svg.setPointerCapture(ev.pointerId);
-    const move = e2 => { if (Math.hypot(e2.clientX - sx, e2.clientY - sy) > 3) moved = true; view.x = v0.x + e2.clientX - sx; view.y = v0.y + e2.clientY - sy; applyView(); };
-    const up = () => { svg.classList.remove('panning'); svg.removeEventListener('pointermove', move); svg.removeEventListener('pointerup', up); if (!moved && selected) { selected = null; render(); } };
-    svg.addEventListener('pointermove', move); svg.addEventListener('pointerup', up);
+    if (ev.pointerType === 'touch') {
+      touches.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      if (touches.size === 2) {
+        const [a, b] = [...touches.values()];
+        pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, v: { ...view } };
+        ev.stopPropagation(); ev.preventDefault();
+      }
+      return;
+    }
+    if (spaceDown || ev.button === 1) { ev.stopPropagation(); ev.preventDefault(); startPan(ev, svg); }
+  }, true);
+  svg.addEventListener('pointermove', ev => {
+    if (!touches.has(ev.pointerId)) return;
+    touches.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (pinch && touches.size === 2) {
+      const [a, b] = [...touches.values()], r = svg.getBoundingClientRect();
+      const d = Math.hypot(a.x - b.x, a.y - b.y), cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+      const k = Math.min(ZMAX, Math.max(ZMIN, pinch.v.k * d / pinch.d));
+      const ox = pinch.cx - r.left, oy = pinch.cy - r.top;
+      view = { k, x: ox - (ox - pinch.v.x) * k / pinch.v.k + (cx - pinch.cx), y: oy - (oy - pinch.v.y) * k / pinch.v.k + (cy - pinch.cy) };
+      applyView();
+    }
+  });
+  const endTouch = ev => { touches.delete(ev.pointerId); if (touches.size < 2) pinch = null; };
+  svg.addEventListener('pointerup', endTouch); svg.addEventListener('pointercancel', endTouch);
+  svg.addEventListener('pointerdown', ev => {
+    if (ev.target.closest('.node, .edge, .fold, .fhit, .comp') || pinch) return;
+    const moved = startPan(ev, svg);
+    const deselect = () => { svg.removeEventListener('pointerup', deselect); if (!moved() && selected) { selected = null; render(); } };
+    svg.addEventListener('pointerup', deselect);
   });
   svg.addEventListener('wheel', ev => {
     ev.preventDefault();
+    cancelAnimationFrame(anim);
     const r = svg.getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top;
-    const k = Math.min(2.5, Math.max(0.2, view.k * Math.exp(-ev.deltaY * 0.0015)));
-    view.x = mx - (mx - view.x) * k / view.k; view.y = my - (my - view.y) * k / view.k; view.k = k;
-    applyView();
+    if (ev.ctrlKey || ev.metaKey || (navMode === 'mouse') || (navMode === 'auto' && isMouseWheel(ev))) {
+      // Pinch on a trackpad arrives as ctrl+wheel with small deltas: scale them up.
+      const dz = ev.ctrlKey && !isMouseWheel(ev) ? ev.deltaY * 0.01 : ev.deltaY * 0.0015;
+      zoomAt(view.k * Math.exp(-dz), mx, my);
+    } else {
+      view.x -= ev.shiftKey && !ev.deltaX ? ev.deltaY : ev.deltaX;
+      view.y -= ev.shiftKey && !ev.deltaX ? 0 : ev.deltaY;
+      applyView();
+    }
   }, { passive: false });
+  // Keyboard: space to pan, arrows to move, +/- to zoom, 0 = 100 %, Shift+1 = everything.
+  const typing = () => /^(TEXTAREA|INPUT|SELECT)$/.test(document.activeElement.tagName);
+  addEventListener('keydown', ev => {
+    if (typing()) return;
+    if (ev.code === 'Space') { if (!spaceDown) { spaceDown = true; svg.classList.add('space'); } ev.preventDefault(); return; }
+    const step = ev.shiftKey ? 400 : 120;
+    const moves = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] };
+    if (moves[ev.key] && !ev.metaKey && !ev.ctrlKey && !ev.altKey) { ev.preventDefault(); animateTo({ ...view, x: view.x + moves[ev.key][0], y: view.y + moves[ev.key][1] }, 160); return; }
+    if ((ev.key === '+' || ev.key === '=') && !ev.metaKey && !ev.ctrlKey) { ev.preventDefault(); zoomBy(1.25); return; }
+    if ((ev.key === '-' || ev.key === '_') && !ev.metaKey && !ev.ctrlKey) { ev.preventDefault(); zoomBy(0.8); return; }
+    if (ev.key === '0' && !ev.metaKey && !ev.ctrlKey) { ev.preventDefault(); zoomBy(1 / view.k); return; }
+    if ((ev.key === '!' || ev.code === 'Digit1') && ev.shiftKey) { ev.preventDefault(); fit(true); return; }
+  });
+  addEventListener('keyup', ev => { if (ev.code === 'Space') { spaceDown = false; svg.classList.remove('space'); } });
+  addEventListener('blur', () => { spaceDown = false; svg.classList.remove('space'); });
+
+  $('zIn').onclick = () => zoomBy(1.25);
+  $('zOut').onclick = () => zoomBy(0.8);
+  $('zPct').onclick = () => zoomBy(1 / view.k);
+  $('zFit').onclick = () => fit(true);
+  $('zNav').onclick = () => {
+    navMode = { auto: 'trackpad', trackpad: 'mouse', mouse: 'auto' }[navMode];
+    try { localStorage.setItem('archdiff:nav', navMode); } catch {}
+    syncNav(); toast(NAV_FR[navMode]);
+  };
+  initMinimap();
+  syncNav();
 }
-function fit() {
+let navMode = 'auto';
+try { navMode = localStorage.getItem('archdiff:nav') || 'auto'; } catch {}
+const NAV_FR = { auto: 'Navigation automatique (souris ou trackpad détecté)', trackpad: 'Trackpad : deux doigts pour se déplacer, pincer pour zoomer', mouse: 'Souris : molette pour zoomer, glisser pour se déplacer' };
+function syncNav() { const b = $('zNav'); b.textContent = { auto: 'Auto', trackpad: 'Trackpad', mouse: 'Souris' }[navMode]; b.title = NAV_FR[navMode] + ' — cliquer pour changer'; }
+
+// ---------- minimap ----------
+const MM_W = 200, MM_H = 130;
+let mmBox = null;
+function worldBox() {
+  const parts = [$('layers'), $('nodes'), $('edges')].map(g => { try { return g.getBBox(); } catch { return null; } }).filter(b => b && b.width);
+  if (!parts.length) return null;
+  const x = Math.min(...parts.map(b => b.x)), y = Math.min(...parts.map(b => b.y));
+  return { x, y, w: Math.max(...parts.map(b => b.x + b.width)) - x, h: Math.max(...parts.map(b => b.y + b.height)) - y };
+}
+function renderMinimap() {
+  const mm = $('minimap'); if (!mm) return;
+  const box = worldBox();
+  const g = $('mmContent'); g.textContent = '';
+  if (!box) { mmBox = null; return; }
+  const pad = 0.04 * Math.max(box.w, box.h);
+  const W = box.w + 2 * pad, H = box.h + 2 * pad, sc = Math.min(MM_W / W, MM_H / H);
+  mmBox = { x: box.x - pad, y: box.y - pad, sc, ox: (MM_W - W * sc) / 2, oy: (MM_H - H * sc) / 2 };
+  const T = (x, y) => [mmBox.ox + (x - mmBox.x) * sc, mmBox.oy + (y - mmBox.y) * sc];
+  // Frames, then boxes, using the same colours as the board.
+  $('layers').querySelectorAll('rect.fr').forEach(r => {
+    const x = +r.getAttribute('x'), y = +r.getAttribute('y'), [a, b] = T(x, y);
+    el('rect', { x: a, y: b, width: +r.getAttribute('width') * sc, height: +r.getAttribute('height') * sc, rx: 2, fill: r.getAttribute('fill'), stroke: r.getAttribute('stroke'), 'stroke-width': 0.6 }, g);
+  });
+  const rects = mode === 'graph'
+    ? Object.values(D.nodes).filter(visibleNode).map(n => ({ ...S.positions[n.id], w: NODE_W, h: NODE_H, st: n.status }))
+    : Object.entries(compRects).map(([id, r]) => ({ ...r, st: D.nodes[id] ? D.nodes[id].status : '' }));
+  for (const r of rects) {
+    const [a, b] = T(r.x, r.y);
+    el('rect', { x: a, y: b, width: Math.max(1.5, r.w * sc), height: Math.max(1.5, r.h * sc), fill: r.st === 'added' ? 'var(--added)' : r.st === 'removed' ? 'var(--removed)' : r.st === 'changed' ? 'var(--changed)' : 'var(--ink-3)', opacity: r.st && r.st !== 'unchanged' ? 0.9 : 0.35 }, g);
+  }
+  updateMinimapViewport();
+}
+function updateMinimapViewport() {
+  const v = $('mmView'); if (!v || !mmBox) { if (v) v.setAttribute('width', 0); return; }
+  const r = $('svg').getBoundingClientRect();
+  const x0 = -view.x / view.k, y0 = -view.y / view.k, w = r.width / view.k, h = r.height / view.k;
+  v.setAttribute('x', mmBox.ox + (x0 - mmBox.x) * mmBox.sc); v.setAttribute('y', mmBox.oy + (y0 - mmBox.y) * mmBox.sc);
+  v.setAttribute('width', w * mmBox.sc); v.setAttribute('height', h * mmBox.sc);
+}
+function initMinimap() {
+  const mm = $('minimap');
+  const moveTo = ev => {
+    if (!mmBox) return;
+    const b = mm.getBoundingClientRect(), r = $('svg').getBoundingClientRect();
+    const wx = mmBox.x + (ev.clientX - b.left - mmBox.ox) / mmBox.sc, wy = mmBox.y + (ev.clientY - b.top - mmBox.oy) / mmBox.sc;
+    view.x = r.width / 2 - wx * view.k; view.y = r.height / 2 - wy * view.k; applyView();
+  };
+  mm.addEventListener('pointerdown', ev => {
+    ev.stopPropagation(); cancelAnimationFrame(anim);
+    mm.setPointerCapture(ev.pointerId); moveTo(ev);
+    const mv = e2 => moveTo(e2), up = () => { mm.removeEventListener('pointermove', mv); mm.removeEventListener('pointerup', up); };
+    mm.addEventListener('pointermove', mv); mm.addEventListener('pointerup', up);
+  });
+  $('mmToggle').onclick = () => { const st = $('stage'); st.classList.toggle('no-mm'); try { localStorage.setItem('archdiff:mm', st.classList.contains('no-mm') ? '0' : '1'); } catch {} };
+  try { if (localStorage.getItem('archdiff:mm') === '0') $('stage').classList.add('no-mm'); } catch {}
+}
+function fit(animated) {
   let minX, minY, maxX, maxY;
   if (mode === 'graph') {
     const ids = Object.values(D.nodes).filter(visibleNode).map(n => n.id);
@@ -1186,8 +1385,8 @@ function fit() {
   }
   const r = $('stage').getBoundingClientRect();
   const k = Math.min(mode === 'graph' ? 1.3 : 1.6, Math.max(0.2, Math.min((r.width - 60) / (maxX - minX), (r.height - 90) / (maxY - minY))));
-  view = { k, x: (r.width - (maxX - minX) * k) / 2 - minX * k, y: 30 + (r.height - 60 - (maxY - minY) * k) / 2 - minY * k };
-  applyView();
+  const target = { k, x: (r.width - (maxX - minX) * k) / 2 - minX * k, y: 30 + (r.height - 60 - (maxY - minY) * k) / 2 - minY * k };
+  if (animated) animateTo(target); else { view = target; applyView(); }
 }
 
 function notesMarkdown() {
@@ -1224,7 +1423,7 @@ async function boot() {
     $('modeComp').classList.toggle('on', mode === 'comp'); $('modeGraph').classList.toggle('on', mode === 'graph');
     $('collapse').style.display = mode === 'comp' ? '' : 'none'; $('collapse').classList.toggle('on', collapseArrows);
     $('relayout').title = mode === 'comp' ? 'Remettre les boîtes à leur place automatique' : 'Replacer les modules par couche';
-    document.querySelector('.hint').textContent = mode === 'comp' ? 'Double-clic : ouvrir · Échap : remonter · Glisser : déplacer · Molette : zoom' : 'Glisser : déplacer · Molette : zoom · Clic : détails et commentaires';
+    document.querySelector('.hint').textContent = (mode === 'comp' ? 'Double-clic : ouvrir · Échap : remonter · ' : 'Clic : détails · ') + 'Espace + glisser : se déplacer · Pincer : zoomer · Shift+1 : tout voir';
   };
   const setMode = m => { mode = m; try { localStorage.setItem('archdiff:mode', m); } catch {} drill = []; selected = null; syncTools(); syncCheck(); render(); requestAnimationFrame(fit); };
   $('modeComp').onclick = () => setMode('comp');
@@ -1236,7 +1435,7 @@ async function boot() {
   initPanZoom();
   render();
   requestAnimationFrame(fit);
-  $('fit').onclick = fit;
+  $('fit').onclick = () => fit(true);
   $('relayout').onclick = () => { if (mode === 'comp') S.cpos = {}; else autoLayout(true); save(); render(); fit(); };
   $('onlyChanges').onchange = ev => { if (mode === 'comp') impact = ev.target.checked; else onlyChanges = ev.target.checked; render(); requestAnimationFrame(fit); };
   $('copyNotes').onclick = async () => {
@@ -1247,7 +1446,7 @@ async function boot() {
   };
   addEventListener('keydown', ev => {
     if (document.activeElement.tagName === 'TEXTAREA') return;
-    if (ev.key === 'Escape' || ev.key === 'ArrowLeft' || ev.key === 'Backspace') {
+    if (ev.key === 'Escape' || ev.key === 'Backspace') {
       if (mode === 'comp' && drill.length && !(ev.key === 'Escape' && selected && drill[0] !== 'comp')) { ev.preventDefault(); goUp(); }
       else if (selected) { selected = null; render(); }
     }

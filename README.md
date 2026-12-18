@@ -97,6 +97,19 @@ Pour essayer : `node examples/multimodule.js --serve` (une appli fictive de 30 m
 
 **Graphe** : les modules en nœuds et les dépendances en flèches, pratique pour suivre une dépendance précise.
 
+## Se déplacer (comme sur Miro)
+
+| Geste | Effet |
+|---|---|
+| Deux doigts sur le trackpad | se déplacer |
+| Pincer, ou Ctrl + molette | zoomer sur le pointeur |
+| Molette de souris | zoomer (mode « Auto » ; le bouton en bas à droite force Trackpad ou Souris) |
+| Glisser le fond, **Espace + glisser** ou clic molette + glisser (même au-dessus des boîtes) | se déplacer |
+| Flèches (Shift pour aller plus loin) | se déplacer |
+| `+` / `−` · `0` · `Shift+1` | zoomer / dézoomer · 100 % · tout afficher |
+| Mini-carte en bas à droite | cliquer ou glisser pour aller à un endroit |
+| Tablette : un doigt / deux doigts | se déplacer / zoomer |
+
 ## Dans le diagramme
 
 - **Vert** : nouveau module ou nouvelle dépendance. **Rouge pointillé** : supprimé. **Point orange** : fichiers ajoutés ou retirés dans le module.
