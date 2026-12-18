@@ -82,7 +82,7 @@ Si le dépôt a un `settings.gradle(.kts)` avec plusieurs `include`, archdiff ra
 
 Une dépendance déclarée sans aucun import est signalée (peut-être superflue) ; un import sans déclaration directe aussi (transitivité `api` ou plugin de convention). Les changements de `build.gradle.kts` apparaissent dans le diff du module. Pour revenir au découpage par packages : `--by package`.
 
-**Vue Impact** (cochée par défaut dès qu'il y a des changements) : seuls les modules touchés par la branche sont affichés en entier, leurs **voisins directs** en version compacte, et le reste est **replié** par cadre (« + 48 inchangés ▸ », un clic pour déplier). Seules les flèches qui touchent un module modifié sont tracées. Le fil d'Ariane indique « Impact : 4 touchés + 15 voisins sur 30 ».
+**Vue Impact** (cochée par défaut dès qu'il y a des changements) : seuls les modules touchés par la branche sont affichés en entier, leurs **voisins directs** en version compacte, et le reste est **replié** par cadre (« + 48 inchangés ▸ », un clic pour déplier). Seules les flèches qui touchent un module modifié sont tracées. Le fil d'Ariane indique « Impact : 4 touchés + 15 voisins sur 30 ». La case vaut à tous les niveaux : dans une couche ouverte, même filtre limité à la couche ; dans le détail d'un module, seules les **classes modifiées** sont affichées, avec leurs **membres modifiés** (« + 3 inchangés »), et les autres classes sont repliées (« + 1 classe inchangée ▸ »).
 
 Pour essayer : `node examples/multimodule.js --serve` (une appli fictive de 30 modules et une branche qui casse deux règles).
 

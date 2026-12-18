@@ -629,6 +629,20 @@ function redrawCompLinksSoon() { if (compRaf) return; compRaf = requestAnimation
 function goTo(path) { drill = path; selected = path[0] === 'comp' ? { type: 'node', id: path[1] } : null; render(); requestAnimationFrame(fit); }
 function goUp() { if (drill[0] === 'comp' && drill.layerOrigin) goTo(['layer', drill.layerOrigin]); else if (drill.length) goTo([]); }
 
+function impactSummary() {
+  const pl = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
+  if (drill[0] === 'comp') {
+    const cls = D.nodes[drill[1]].outline || [];
+    const ch = cls.filter(c => c.status !== 'unchanged').length;
+    return `Impact : ${pl(ch, 'classe')} modifiée${ch > 1 ? 's' : ''} sur ${cls.length}`;
+  }
+  const im = impactSets();
+  const inScope = id => !drill.length || D.nodes[id].layer === drill[1];
+  const core = [...im.core].filter(inScope).length, ctx = [...im.ctx].filter(inScope).length;
+  const total = Object.values(D.nodes).filter(n => inScope(n.id)).length;
+  return `Impact : ${pl(core, 'touché')} + ${pl(ctx, 'voisin')} sur ${total}`;
+}
+
 function renderCrumbs() {
   const c = $('crumbs');
   if (mode !== 'comp') { c.innerHTML = ''; return; }
@@ -636,7 +650,7 @@ function renderCrumbs() {
   if (drill[0] === 'layer') parts.push({ label: drill[1], path: drill });
   if (drill[0] === 'comp') { const layer = D.nodes[drill[1]].layer; parts.push({ label: layer, path: ['layer', layer] }); parts.push({ label: drill[1], path: drill }); }
   c.innerHTML = parts.map((p, i) => `${i ? '<span>›</span>' : ''}<button data-i="${i}" class="${i === parts.length - 1 ? 'cur' : ''}">${esc(p.label)}</button>`).join('')
-    + (impact && !drill.length ? (() => { const im = impactSets(); return `<span class="imp">Impact : ${im.core.size} touché${im.core.size > 1 ? 's' : ''} + ${im.ctx.size} voisin${im.ctx.size > 1 ? 's' : ''} sur ${Object.keys(D.nodes).length}</span>`; })() : '');
+    + (impact ? `<span class="imp">${impactSummary()}</span>` : '');
   c.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { const p = parts[+b.dataset.i]; if (+b.dataset.i < parts.length - 1) goTo(p.path); }));
 }
 
@@ -654,7 +668,7 @@ function renderComponents() {
   const frameLevel = l => Math.max(...Object.values(D.nodes).filter(n => n.layer === l).map(n => lv[n.id]));
   ls.sort((a, b) => frameLevel(a) - frameLevel(b) || layerRank(a) - layerRank(b));
   const frames = [];
-  const imp = impact && !only ? impactSets() : null;
+  const imp = impact ? impactSets() : null;
   for (const layer of ls) {
     const all = Object.values(D.nodes).filter(n => n.layer === layer && (imp || visibleNode(n)));
     const open = !imp || expandedFrames.has(layer);
@@ -745,7 +759,7 @@ function drawCompLinks() {
   const gE = $('edges'); gE.textContent = '';
   if (drill[0] === 'comp') return;
   const { focus } = focusSet();
-  const imp = impact && !drill.length ? impactSets() : null;
+  const imp = impact && drill[0] !== 'comp' ? impactSets() : null;
   const edges = Object.values(D.edges).filter(visibleEdge).filter(e => compRects[e.from] && compRects[e.to])
     // Impact view: only arrows that touch a changed module; neighbour-to-neighbour arrows are noise.
     .filter(e => !imp || imp.core.has(e.from) || imp.core.has(e.to))
@@ -796,25 +810,41 @@ function drawCompLinks() {
 function renderClassView(gN, gL) {
   const n = D.nodes[drill[1]];
   const color = layerColor(n.layer);
-  const classes = n.outline || [];
+  const all = n.outline || [];
+  // Impact: only the classes the branch changed, and inside them only the changed members.
+  const changedCls = all.filter(c => c.status !== 'unchanged');
+  const foldKey = 'cls:' + n.id;
+  const imp = impact && changedCls.length > 0;
+  const classes = imp && !expandedFrames.has(foldKey) ? changedCls : all;
+  const hiddenCls = all.length - classes.length;
   const g = el('g', { class: 'frame' }, gL);
   let x = FPAD, y = FPAD + 30, rowH = 0;
   const placed = [];
   for (const c of classes) {
-    const lines = classLines(c);
+    let lines = classLines(c);
+    if (imp && c.status === 'changed') {
+      const same = lines.filter(l => l.status === 'unchanged').length;
+      lines = lines.filter(l => l.status !== 'unchanged');
+      if (same) lines.push({ text: `+ ${same} inchangé${same > 1 ? 's' : ''}`, status: 'more', kind: 'more' });
+    }
     const h = HEAD + Math.max(1, lines.length) * LH + PAD;
     if (x + BW > MAXROW && x > FPAD) { x = FPAD; y += rowH + GAP; rowH = 0; }
-    const key = n.id + '::' + c.key;
-    const pos = (S.cpos && S.cpos[key]) || { x, y };
-    placed.push({ c, lines, pos, h, key });
+    const key = n.id + '::' + c.key, posKey = (imp ? 'impact:' : '') + key;
+    const pos = (S.cpos && S.cpos[posKey]) || { x, y };
+    placed.push({ c, lines, pos, h, key, posKey });
     x += BW + GAP; rowH = Math.max(rowH, h);
   }
-  const maxX = Math.max(BW + 2 * FPAD, ...placed.map(p => p.pos.x + BW + FPAD)), maxY = Math.max(120, ...placed.map(p => p.pos.y + p.h + FPAD));
+  const foldLabel = imp && hiddenCls ? `+ ${hiddenCls} classe${hiddenCls > 1 ? 's' : ''} inchangée${hiddenCls > 1 ? 's' : ''} ▸` : imp && expandedFrames.has(foldKey) ? '◂ replier' : '';
+  const maxX = Math.max(BW + 2 * FPAD, ...placed.map(p => p.pos.x + BW + FPAD)), maxY = Math.max(120, ...placed.map(p => p.pos.y + p.h + FPAD)) + (foldLabel ? 22 : 0);
   el('rect', { class: 'fr', x: 0, y: 0, width: maxX, height: maxY, rx: 10, fill: `color-mix(in srgb, ${color} 6%, var(--canvas))`, stroke: `color-mix(in srgb, ${color} 60%, var(--line))` }, g);
   const t = el('text', { x: 16, y: 26, class: 'ftitle', fill: color }, g); t.textContent = n.id;
+  if (foldLabel) {
+    const pill = el('text', { x: 16, y: maxY - 14, class: 'fold' }, g); pill.textContent = foldLabel;
+    pill.addEventListener('click', ev => { ev.stopPropagation(); expandedFrames.has(foldKey) ? expandedFrames.delete(foldKey) : expandedFrames.add(foldKey); render(); requestAnimationFrame(() => fit(true)); });
+  }
   if (!placed.length) { const e = el('text', { x: 16, y: 60, class: 'ln' }, g); e.setAttribute('text-anchor', 'start'); e.textContent = 'Aucune déclaration lue dans ce module.'; }
   for (const p of placed) {
-    compRects[p.key] = { x: p.pos.x, y: p.pos.y, w: BW, h: p.h };
+    compRects[p.key] = { x: p.pos.x, y: p.pos.y, w: BW, h: p.h, posKey: p.posKey };
     const rc = n.review && n.review.classes.find(r => r.key === p.c.key);
     const counts = rc ? { added: rc.members.filter(m => m.status === 'added').length, modified: rc.members.filter(m => m.status === 'signature' || m.status === 'body').length, removed: rc.members.filter(m => m.status === 'removed').length } : null;
     const { g: bg } = drawBox(gN, {
