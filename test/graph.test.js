@@ -1,0 +1,64 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFileSync } = require('child_process');
+const { extractGraph, diffGraphs } = require('../src/graph');
+
+function repoWith(commits) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archdiff-'));
+  const git = (...a) => execFileSync('git', ['-C', dir, ...a], { stdio: 'ignore' });
+  git('init', '-q'); git('config', 'user.email', 't@t'); git('config', 'user.name', 't');
+  for (const files of commits) {
+    for (const [f, src] of Object.entries(files)) {
+      const p = path.join(dir, f);
+      if (src === null) { fs.rmSync(p); continue; }
+      fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, src);
+    }
+    git('add', '-A'); git('commit', '-qm', 'c');
+  }
+  return dir;
+}
+
+const K = (pkg, ...imports) => `package ${pkg}\n\n${imports.map(i => `import ${i}`).join('\n')}\n\nclass X\n`;
+
+test('builds a package graph from imports', () => {
+  const repo = repoWith([{
+    'src/main/kotlin/a/Ui.kt': K('com.app.ui.home', 'com.app.domain.usecase.GetThing'),
+    'src/main/kotlin/a/Uc.kt': K('com.app.domain.usecase', 'com.app.domain.model.Thing'),
+    'src/main/kotlin/a/M.kt': K('com.app.domain.model'),
+  }]);
+  const g = extractGraph({ repo, rev: 'HEAD' });
+  assert.strictEqual(g.root, 'com.app');
+  assert.deepStrictEqual(Object.keys(g.nodes).sort(), ['domain.model', 'domain.usecase', 'ui.home']);
+  assert.deepStrictEqual(Object.keys(g.edges).sort(), ['domain.usecase->domain.model', 'ui.home->domain.usecase']);
+});
+
+test('diff flags new edges and rule violations', () => {
+  const repo = repoWith([
+    { 'a/D.kt': K('com.app.domain'), 'a/U.kt': K('com.app.ui', 'com.app.domain.Thing') },
+    { 'a/D.kt': K('com.app.domain', 'com.app.ui.Screen') },
+  ]);
+  const opts = { repo, depth: 1 };
+  const d = diffGraphs(extractGraph({ ...opts, rev: 'HEAD~1' }), extractGraph({ ...opts, rev: 'HEAD' }),
+    { forbid: [{ from: 'domain*', to: 'ui*' }] });
+  assert.strictEqual(d.edges['domain->ui'].status, 'added');
+  assert.strictEqual(d.edges['ui->domain'].status, 'unchanged');
+  const kinds = d.violations.map(v => v.rule).sort();
+  assert.deepStrictEqual(kinds, ['cycle', 'domain* ↛ ui*']);
+  assert.ok(d.violations.every(v => v.new));
+});
+
+test('removed module and edge are reported', () => {
+  const repo = repoWith([
+    { 'a/A.kt': K('com.app.a', 'com.app.b.B'), 'a/B.kt': K('com.app.b'), 'a/C.kt': K('com.app.c') },
+    { 'a/A.kt': K('com.app.a'), 'a/B.kt': null },
+  ]);
+  const opts = { repo, depth: 1, root: 'com.app' };
+  const d = diffGraphs(extractGraph({ ...opts, rev: 'HEAD~1' }), extractGraph({ ...opts, rev: 'HEAD' }), {});
+  assert.strictEqual(d.nodes.b.status, 'removed');
+  assert.strictEqual(d.edges['a->b'].status, 'removed');
+  assert.strictEqual(d.stats.nodesRemoved, 1);
+});

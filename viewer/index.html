@@ -1,0 +1,543 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Archdiff</title>
+<style>
+:root {
+  --bg: #f4f3ef; --canvas: #fbfaf7; --grid: #e7e4dc; --panel: #ffffff; --line: #dcd8ce;
+  --ink: #1d1c1a; --ink-2: #5d5a53; --ink-3: #8f8b82;
+  --node: #ffffff; --node-ink: #1d1c1a;
+  --edge: #b9b4a8; --added: #1f8a4c; --added-bg: #e3f4ea; --removed: #c2392b; --removed-bg: #fbe6e3;
+  --changed: #b7791f; --changed-bg: #fdf1dc; --warn: #d1361f; --note: #6b4fd8; --note-bg: #ece7fd;
+  --focus: #2f5fd0;
+  --l0: #2f5fd0; --l1: #8a4fd8; --l2: #1f8a7a; --l3: #c06a1b; --l4: #b23a6e; --l5: #5f7a1f; --l6: #4a6680;
+  --shadow: 0 1px 2px rgba(0,0,0,.06), 0 4px 14px rgba(0,0,0,.06);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #141413; --canvas: #191918; --grid: #252523; --panel: #1f1f1d; --line: #34332f;
+    --ink: #edebe5; --ink-2: #b2aea4; --ink-3: #7d7a72;
+    --node: #232321; --node-ink: #edebe5; --edge: #55524b;
+    --added: #4cc27f; --added-bg: #183424; --removed: #ef6b5b; --removed-bg: #3b1d19;
+    --changed: #e3a94a; --changed-bg: #3a2c14; --warn: #ff6a52; --note: #a48cff; --note-bg: #2a2342; --focus: #7aa0ff;
+    --l0: #7aa0ff; --l1: #b48cff; --l2: #4cc2b0; --l3: #f0a05a; --l4: #f07aa8; --l5: #a8c85a; --l6: #8fb0cc;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 4px 14px rgba(0,0,0,.3);
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #141413; --canvas: #191918; --grid: #252523; --panel: #1f1f1d; --line: #34332f;
+  --ink: #edebe5; --ink-2: #b2aea4; --ink-3: #7d7a72;
+  --node: #232321; --node-ink: #edebe5; --edge: #55524b;
+  --added: #4cc27f; --added-bg: #183424; --removed: #ef6b5b; --removed-bg: #3b1d19;
+  --changed: #e3a94a; --changed-bg: #3a2c14; --warn: #ff6a52; --note: #a48cff; --note-bg: #2a2342; --focus: #7aa0ff;
+  --l0: #7aa0ff; --l1: #b48cff; --l2: #4cc2b0; --l3: #f0a05a; --l4: #f07aa8; --l5: #a8c85a; --l6: #8fb0cc;
+  --shadow: 0 1px 2px rgba(0,0,0,.4), 0 4px 14px rgba(0,0,0,.3);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--ink); font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; display: flex; flex-direction: column; overflow: hidden; }
+code, .mono { font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace; font-size: 12.5px; }
+button { font: inherit; color: inherit; cursor: pointer; }
+
+header { display: flex; align-items: center; gap: 16px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
+.brand { font-weight: 700; letter-spacing: -.01em; }
+.range { display: flex; align-items: center; gap: 8px; color: var(--ink-2); min-width: 0; }
+.rev { display: inline-flex; flex-direction: column; line-height: 1.2; min-width: 0; }
+.rev b { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; color: var(--ink); font-weight: 600; }
+.rev span { font-size: 12px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+.stats { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 12.5px; font-weight: 600; border: 1px solid transparent; }
+.chip.add { background: var(--added-bg); color: var(--added); }
+.chip.rem { background: var(--removed-bg); color: var(--removed); }
+.chip.chg { background: var(--changed-bg); color: var(--changed); }
+.chip.warn { background: var(--removed-bg); color: var(--warn); }
+.chip.note { background: var(--note-bg); color: var(--note); }
+.spacer { flex: 1; }
+.tools { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.btn { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 5px 10px; font-size: 13px; }
+.btn:hover { border-color: var(--ink-3); }
+.btn.primary { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+label.toggle { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: var(--ink-2); cursor: pointer; user-select: none; }
+
+main { flex: 1; display: flex; min-height: 0; }
+#stage { flex: 1; position: relative; background: var(--canvas); overflow: hidden; touch-action: none; }
+#stage svg { width: 100%; height: 100%; display: block; cursor: grab; }
+#stage svg.panning { cursor: grabbing; }
+.legend { position: absolute; left: 12px; bottom: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font-size: 12px; color: var(--ink-2); display: flex; gap: 12px; flex-wrap: wrap; box-shadow: var(--shadow); max-width: calc(100% - 24px); }
+.legend i { display: inline-block; width: 18px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 5px; }
+.hint { position: absolute; right: 12px; bottom: 12px; font-size: 12px; color: var(--ink-3); }
+
+.node { cursor: pointer; }
+.node rect.box { fill: var(--node); stroke: var(--line); stroke-width: 1.2; }
+.node.added rect.box { stroke: var(--added); stroke-width: 2; fill: var(--added-bg); }
+.node.removed rect.box { stroke: var(--removed); stroke-width: 2; stroke-dasharray: 5 4; fill: var(--removed-bg); }
+.node.removed text { text-decoration: line-through; opacity: .75; }
+.node.changed rect.box { stroke: var(--changed); stroke-width: 1.6; }
+.node .label { fill: var(--node-ink); font-size: 13px; font-weight: 600; }
+.node .sub { fill: var(--ink-3); font-size: 11px; }
+.node.selected rect.box { stroke: var(--focus); stroke-width: 2.5; }
+.node.dim, .edge.dim { opacity: .14; }
+.node.dragging { cursor: grabbing; }
+.badge circle { fill: var(--note); }
+.badge text { fill: #fff; font-size: 10.5px; font-weight: 700; text-anchor: middle; }
+.warnbadge circle { fill: var(--warn); }
+.warnbadge text { fill: #fff; font-size: 11px; font-weight: 800; text-anchor: middle; }
+
+.edge path.vis { fill: none; stroke: var(--edge); stroke-width: 1.3; }
+.edge path.hit { fill: none; stroke: transparent; stroke-width: 12; cursor: pointer; }
+.edge.added path.vis { stroke: var(--added); stroke-width: 2.2; }
+.edge.removed path.vis { stroke: var(--removed); stroke-width: 2; stroke-dasharray: 6 5; }
+.edge.violation path.vis { stroke: var(--warn); stroke-width: 3; }
+.edge.selected path.vis { stroke: var(--focus); stroke-width: 3; }
+.edge:hover path.vis { stroke-width: 3; }
+.layer-title { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; fill: var(--ink-3); }
+
+aside { width: 360px; max-width: 42vw; border-left: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+aside .scroll { overflow: auto; padding: 16px; flex: 1; }
+aside h2 { margin: 0 0 2px; font-size: 16px; letter-spacing: -.01em; word-break: break-word; }
+aside h3 { margin: 18px 0 6px; font-size: 11.5px; text-transform: uppercase; letter-spacing: .07em; color: var(--ink-3); }
+aside .muted { color: var(--ink-3); font-size: 13px; }
+aside ul { margin: 0; padding: 0; list-style: none; }
+aside li { padding: 3px 0; font-size: 13px; word-break: break-word; }
+aside li.dep { cursor: pointer; display: flex; gap: 6px; align-items: baseline; }
+aside li.dep:hover { color: var(--focus); }
+.tag { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 4px; white-space: nowrap; flex-shrink: 0; }
+.tag.added { background: var(--added-bg); color: var(--added); }
+.tag.removed { background: var(--removed-bg); color: var(--removed); }
+.tag.changed { background: var(--changed-bg); color: var(--changed); }
+.tag.violation { background: var(--removed-bg); color: var(--warn); }
+.alert { background: var(--removed-bg); color: var(--warn); border-radius: 8px; padding: 8px 10px; font-size: 13px; margin-top: 10px; }
+.notes .note { border: 1px solid var(--line); border-left: 3px solid var(--note); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+.notes .note.resolved { border-left-color: var(--ink-3); opacity: .6; }
+.notes .note p { margin: 0 0 6px; white-space: pre-wrap; font-size: 13.5px; }
+.notes .note .meta { display: flex; gap: 8px; font-size: 12px; color: var(--ink-3); align-items: center; }
+.notes .note .meta button { border: none; background: none; padding: 0; color: var(--ink-2); text-decoration: underline; font-size: 12px; }
+textarea { width: 100%; min-height: 70px; resize: vertical; font: inherit; font-size: 13.5px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--canvas); color: var(--ink); }
+textarea:focus { outline: 2px solid var(--note); outline-offset: -1px; }
+.row { display: flex; gap: 8px; margin-top: 6px; justify-content: flex-end; }
+.empty-state { padding: 24px 16px; color: var(--ink-2); }
+.empty-state p { margin: 0 0 10px; }
+.toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: var(--ink); color: var(--panel); padding: 8px 14px; border-radius: 8px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 10; }
+.toast.on { opacity: 1; }
+#err { padding: 24px; color: var(--warn); }
+
+@media (max-width: 760px) {
+  main { flex-direction: column; }
+  aside { width: 100%; max-width: none; height: 42vh; border-left: none; border-top: 1px solid var(--line); }
+  header { padding: 8px 16px; gap: 10px; }
+  .rev span { max-width: 140px; }
+  .hint, .legend { display: none; }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">archdiff</div>
+  <div class="range" id="range"></div>
+  <div class="stats" id="stats"></div>
+  <div class="spacer"></div>
+  <div class="tools">
+    <label class="toggle"><input type="checkbox" id="onlyChanges"> Changements seulement</label>
+    <button class="btn" id="fit" title="Recadrer">Recadrer</button>
+    <button class="btn" id="relayout" title="Replacer les modules par couche">Réorganiser</button>
+    <button class="btn primary" id="copyNotes" title="Copie les commentaires ouverts, prêts à donner à l'agent">Copier pour l'agent</button>
+  </div>
+</header>
+<main>
+  <div id="stage">
+    <svg id="svg" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="var(--grid)"/></pattern>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--edge)"/></marker>
+        <marker id="arrow-added" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--added)"/></marker>
+        <marker id="arrow-removed" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--removed)"/></marker>
+        <marker id="arrow-warn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--warn)"/></marker>
+        <marker id="arrow-sel" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--focus)"/></marker>
+      </defs>
+      <rect id="gridbg" x="-50000" y="-50000" width="100000" height="100000" fill="url(#grid)"/>
+      <g id="world"><g id="layers"></g><g id="edges"></g><g id="nodes"></g></g>
+    </svg>
+    <div class="legend">
+      <span><i style="border-color:var(--added)"></i>nouvelle dépendance</span>
+      <span><i style="border-color:var(--removed);border-top-style:dashed"></i>supprimée</span>
+      <span><i style="border-color:var(--warn);border-top-width:3px"></i>règle violée</span>
+      <span><i style="border-color:var(--edge)"></i>inchangée</span>
+    </div>
+    <div class="hint">Glisser : déplacer · Molette : zoom · Clic : détails et commentaires</div>
+  </div>
+  <aside><div class="scroll" id="panel"></div></aside>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+'use strict';
+const EMBEDDED = /*__ARCHDIFF_DATA__*/null;
+const NODE_W = 190, NODE_H = 52;
+const LAYER_ORDER = ['android', 'app', 'ui', 'presentation', 'feature', 'domain', 'usecase', 'model', 'data', 'repository', 'network', 'di', 'util', 'core', 'common'];
+const svgNS = 'http://www.w3.org/2000/svg';
+const $ = id => document.getElementById(id);
+
+let D = null;             // diff
+let S = { positions: {}, notes: [] };  // persisted state
+let view = { x: 40, y: 40, k: 1 };
+let selected = null;      // {type:'node'|'edge', id}
+let onlyChanges = false;
+
+// ---------- data / persistence ----------
+async function load() {
+  if (EMBEDDED) {
+    D = EMBEDDED.diff;
+    S = EMBEDDED.state || S;
+    try { const local = JSON.parse(localStorage.getItem(storeKey()) || 'null'); if (local) S = local; } catch {}
+  } else {
+    const [d, s] = await Promise.all([fetch('api/diff').then(r => { if (!r.ok) return r.text().then(t => { throw new Error(t); }); return r.json(); }), fetch('api/state').then(r => r.json())]);
+    D = d; S = s;
+  }
+  S.positions ||= {}; S.notes ||= [];
+}
+function storeKey() { return `archdiff:${D.repoName}:${D.root}:${D.depth}`; }
+let saveTimer = null;
+function save() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    if (EMBEDDED) { try { localStorage.setItem(storeKey(), JSON.stringify(S)); } catch {} return; }
+    fetch('api/state', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(S) })
+      .catch(() => toast('Enregistrement impossible'));
+  }, 250);
+}
+
+// ---------- layout ----------
+function layerRank(layer) {
+  const i = LAYER_ORDER.indexOf(layer);
+  return i === -1 ? LAYER_ORDER.length : i;
+}
+function layers() {
+  const set = [...new Set(Object.values(D.nodes).map(n => n.layer))];
+  return set.sort((a, b) => layerRank(a) - layerRank(b) || a.localeCompare(b));
+}
+function layerColor(layer) { return `var(--l${layers().indexOf(layer) % 7})`; }
+function autoLayout(force) {
+  const ls = layers();
+  const COL = NODE_W + 70, ROW = NODE_H + 26;
+  ls.forEach((layer, ci) => {
+    const ns = Object.values(D.nodes).filter(n => n.layer === layer).sort((a, b) => a.id.localeCompare(b.id));
+    ns.forEach((n, ri) => {
+      if (force || !S.positions[n.id]) S.positions[n.id] = { x: ci * COL, y: 40 + ri * ROW };
+    });
+  });
+}
+
+// ---------- helpers ----------
+const notesFor = (type, id) => S.notes.filter(n => n.target.type === type && n.target.id === id);
+const openNotes = (type, id) => notesFor(type, id).filter(n => n.status !== 'resolved');
+const violationsFor = edgeId => D.violations.filter(v => v.edge === edgeId);
+function visibleNode(n) {
+  if (!onlyChanges) return true;
+  if (n.status !== 'unchanged') return true;
+  return Object.values(D.edges).some(e => visibleEdge(e) && (e.from === n.id || e.to === n.id)) || openNotes('node', n.id).length > 0;
+}
+function visibleEdge(e) {
+  if (!onlyChanges) return true;
+  return e.status !== 'unchanged' || violationsFor(e.id).length > 0 || openNotes('edge', e.id).length > 0;
+}
+function el(tag, attrs = {}, parent) {
+  const x = document.createElementNS(svgNS, tag);
+  for (const [k, v] of Object.entries(attrs)) x.setAttribute(k, v);
+  if (parent) parent.appendChild(x);
+  return x;
+}
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 1800); }
+const STATUS_FR = { added: 'nouveau', removed: 'supprimé', changed: 'modifié', unchanged: 'inchangé' };
+const EDGE_FR = { added: 'nouvelle', removed: 'supprimée', unchanged: 'inchangée' };
+
+// Point where the segment from the box centre towards (tx,ty) leaves the box.
+function boxExit(cx, cy, tx, ty) {
+  const dx = tx - cx, dy = ty - cy;
+  if (!dx && !dy) return [cx, cy];
+  const sx = (NODE_W / 2 + 4) / Math.abs(dx || 1e-9), sy = (NODE_H / 2 + 4) / Math.abs(dy || 1e-9);
+  const s = Math.min(sx, sy);
+  return [cx + dx * s, cy + dy * s];
+}
+
+// ---------- render ----------
+function render() {
+  renderHeader();
+  renderLinks();
+  renderNodes();
+  applyView();
+  renderPanel();
+}
+
+function focusSet() {
+  const focus = selected && selected.type === 'node' ? selected.id : null;
+  const neighbours = new Set();
+  if (focus) { neighbours.add(focus); for (const e of Object.values(D.edges)) if (e.from === focus || e.to === focus) { neighbours.add(e.from); neighbours.add(e.to); } }
+  return { focus, neighbours };
+}
+
+// Layer titles + edges: cheap to redraw while a node is being dragged.
+function renderLinks() {
+  const gE = $('edges'), gL = $('layers');
+  gE.textContent = ''; gL.textContent = '';
+  const { focus } = focusSet();
+
+  for (const layer of layers()) {
+    const ns = Object.values(D.nodes).filter(n => n.layer === layer && visibleNode(n));
+    if (!ns.length) continue;
+    const xs = ns.map(n => S.positions[n.id].x), ys = ns.map(n => S.positions[n.id].y);
+    const t = el('text', { x: Math.min(...xs), y: Math.min(...ys) - 12, class: 'layer-title' }, gL);
+    t.textContent = layer;
+    t.setAttribute('fill', layerColor(layer));
+  }
+
+  // Unchanged edges first, so changes are drawn on top.
+  const edges = Object.values(D.edges).filter(visibleEdge)
+    .sort((a, b) => (b.status === 'unchanged') - (a.status === 'unchanged'));
+  for (const e of edges) {
+    const a = S.positions[e.from], b = S.positions[e.to];
+    if (!a || !b || !visibleNode(D.nodes[e.from]) || !visibleNode(D.nodes[e.to])) continue;
+    const ac = [a.x + NODE_W / 2, a.y + NODE_H / 2], bc = [b.x + NODE_W / 2, b.y + NODE_H / 2];
+    // Offset a bit perpendicular so A→B and B→A don't overlap.
+    const dx = bc[0] - ac[0], dy = bc[1] - ac[1], len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len * 6, ny = dx / len * 6;
+    const p1 = boxExit(ac[0], ac[1], bc[0], bc[1]), p2 = boxExit(bc[0], bc[1], ac[0], ac[1]);
+    const x1 = p1[0] + nx, y1 = p1[1] + ny, x2 = p2[0] + nx, y2 = p2[1] + ny;
+    const mx = (x1 + x2) / 2 + nx * 3, my = (y1 + y2) / 2 + ny * 3;
+    const d = `M${x1},${y1} Q${mx},${my} ${x2},${y2}`;
+    const viol = violationsFor(e.id).length > 0;
+    const isSel = selected && selected.type === 'edge' && selected.id === e.id;
+    const cls = ['edge', e.status, viol ? 'violation' : '', isSel ? 'selected' : '',
+      focus && e.from !== focus && e.to !== focus ? 'dim' : ''].join(' ');
+    const g = el('g', { class: cls }, gE);
+    const marker = isSel ? 'arrow-sel' : viol ? 'arrow-warn' : e.status === 'added' ? 'arrow-added' : e.status === 'removed' ? 'arrow-removed' : 'arrow';
+    el('path', { d, class: 'vis', 'marker-end': `url(#${marker})` }, g);
+    const hit = el('path', { d, class: 'hit' }, g);
+    const title = el('title', {}, hit); title.textContent = `${e.from} → ${e.to} (${e.weight || e.weightBefore} imports)`;
+    hit.addEventListener('click', ev => { ev.stopPropagation(); select({ type: 'edge', id: e.id }); });
+    const n = openNotes('edge', e.id).length;
+    if (viol || n) {
+      const bx = (x1 + 2 * mx + x2) / 4, by = (y1 + 2 * my + y2) / 4;
+      if (viol) { const w = el('g', { class: 'warnbadge', transform: `translate(${bx - (n ? 9 : 0)},${by})` }, g); el('circle', { r: 9 }, w); const t = el('text', { y: 4 }, w); t.textContent = '!'; w.addEventListener('click', ev => { ev.stopPropagation(); select({ type: 'edge', id: e.id }); }); w.style.cursor = 'pointer'; }
+      if (n) { const w = el('g', { class: 'badge', transform: `translate(${bx + (viol ? 11 : 0)},${by})` }, g); el('circle', { r: 9 }, w); const t = el('text', { y: 3.5 }, w); t.textContent = n; }
+    }
+  }
+
+}
+
+function renderNodes() {
+  const gN = $('nodes');
+  gN.textContent = '';
+  const { focus, neighbours } = focusSet();
+  for (const n of Object.values(D.nodes)) {
+    if (!visibleNode(n)) continue;
+    const p = S.positions[n.id];
+    const isSel = selected && selected.type === 'node' && selected.id === n.id;
+    const g = el('g', { class: `node ${n.status} ${isSel ? 'selected' : ''} ${focus && !neighbours.has(n.id) ? 'dim' : ''}`, transform: `translate(${p.x},${p.y})` }, gN);
+    g.dataset.id = n.id;
+    el('rect', { class: 'box', width: NODE_W, height: NODE_H, rx: 10 }, g);
+    el('rect', { x: 0, y: 10, width: 4, height: NODE_H - 20, rx: 2, fill: layerColor(n.layer) }, g);
+    const short = n.id.includes('.') ? n.id.split('.').slice(1).join('.') : n.id;
+    const label = el('text', { x: 14, y: 22, class: 'label' }, g);
+    label.textContent = short.length > 22 ? short.slice(0, 21) + '…' : short;
+    const sub = el('text', { x: 14, y: 39, class: 'sub' }, g);
+    const fa = n.filesAdded.length, fr = n.filesRemoved.length;
+    sub.textContent = `${n.files.length} fichiers` + (n.status === 'changed' ? `  +${fa} −${fr}` : '') + (n.status !== 'unchanged' && n.status !== 'changed' ? `  · ${STATUS_FR[n.status]}` : '');
+    const tt = el('title', {}, g); tt.textContent = n.id;
+    if (n.status === 'changed') el('circle', { cx: NODE_W - 12, cy: 12, r: 4, fill: 'var(--changed)' }, g);
+    const cnt = openNotes('node', n.id).length;
+    if (cnt) { const b = el('g', { class: 'badge', transform: `translate(${NODE_W - 2},${NODE_H - 2})` }, g); el('circle', { r: 10 }, b); const t = el('text', { y: 3.5 }, b); t.textContent = cnt; }
+    attachDrag(g, n.id);
+  }
+}
+
+function renderHeader() {
+  const f = D.fromInfo, t = D.toInfo;
+  $('range').innerHTML = `<span class="rev"><b>${esc(f.label)}</b><span title="${esc(f.subject)}">${esc(f.subject)}</span></span><span>→</span><span class="rev"><b>${esc(t.label)}</b><span title="${esc(t.subject)}">${esc(t.subject)}</span></span>`;
+  const s = D.stats, open = S.notes.filter(n => n.status !== 'resolved').length;
+  const v = D.violations.length;
+  $('stats').innerHTML = [
+    s.nodesAdded ? `<span class="chip add">+${s.nodesAdded} module${s.nodesAdded > 1 ? 's' : ''}</span>` : '',
+    s.nodesRemoved ? `<span class="chip rem">−${s.nodesRemoved} module${s.nodesRemoved > 1 ? 's' : ''}</span>` : '',
+    s.edgesAdded ? `<span class="chip add">+${s.edgesAdded} dép.</span>` : '',
+    s.edgesRemoved ? `<span class="chip rem">−${s.edgesRemoved} dép.</span>` : '',
+    v ? `<span class="chip warn">${v} problème${v > 1 ? 's' : ''}${s.newViolations ? ` (${s.newViolations} nouveau${s.newViolations > 1 ? 'x' : ''})` : ''}</span>` : '',
+    open ? `<span class="chip note">${open} commentaire${open > 1 ? 's' : ''}</span>` : '',
+  ].join('');
+}
+
+function notesBlock(type, id) {
+  const list = notesFor(type, id);
+  return `<h3>Commentaires</h3><div class="notes">${list.map(n => `
+    <div class="note ${n.status}"><p>${esc(n.text)}</p>
+      <div class="meta"><span>${new Date(n.createdAt).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}</span>
+      <button data-act="toggle" data-id="${n.id}">${n.status === 'resolved' ? 'Rouvrir' : 'Résolu'}</button>
+      <button data-act="del" data-id="${n.id}">Supprimer</button></div></div>`).join('')}
+    <textarea id="noteText" placeholder="Ce qui ne va pas, ce que tu voudrais à la place…"></textarea>
+    <div class="row"><button class="btn primary" id="addNote">Ajouter</button></div></div>`;
+}
+
+function renderPanel() {
+  const P = $('panel');
+  if (!selected) {
+    const changedEdges = Object.values(D.edges).filter(e => e.status !== 'unchanged');
+    P.innerHTML = `<div class="empty-state">
+      <p><b>${Object.keys(D.nodes).length} modules</b>, ${Object.values(D.edges).filter(e => e.status !== 'removed').length} dépendances sous <code>${esc(D.root || '-')}</code>.</p>
+      <p>Clique un module ou une flèche pour voir le détail et laisser un commentaire. Les commentaires ouverts sont envoyés à l'agent avec « Copier pour l'agent ».</p></div>
+      ${D.violations.length ? `<h3>Problèmes</h3><ul>${D.violations.map(v => `<li class="dep" data-edge="${esc(v.edge)}"><span class="tag violation">${v.new ? 'nouveau' : v.rule === 'cycle' ? 'cycle' : 'règle'}</span><span><code>${esc(v.edge.replace('->', ' → '))}</code>${v.why ? `<br><span class="muted">${esc(v.why)}</span>` : ''}</span></li>`).join('')}</ul>` : ''}
+      ${changedEdges.length ? `<h3>Dépendances modifiées</h3><ul>${changedEdges.map(e => `<li class="dep" data-edge="${esc(e.id)}"><span class="tag ${e.status}">${EDGE_FR[e.status]}</span><code>${esc(e.from)} → ${esc(e.to)}</code></li>`).join('')}</ul>` : '<h3>Dépendances</h3><p class="muted">Aucune dépendance ajoutée ou supprimée.</p>'}`;
+  } else if (selected.type === 'node') {
+    const n = D.nodes[selected.id];
+    const out = Object.values(D.edges).filter(e => e.from === n.id), inc = Object.values(D.edges).filter(e => e.to === n.id);
+    const depList = (list, key) => list.length ? `<ul>${list.map(e => `<li class="dep" data-edge="${esc(e.id)}">${e.status !== 'unchanged' ? `<span class="tag ${e.status}">${EDGE_FR[e.status]}</span>` : ''}${violationsFor(e.id).length ? '<span class="tag violation">!</span>' : ''}<code>${esc(e[key])}</code><span class="muted">${e.weight || e.weightBefore}</span></li>`).join('')}</ul>` : '<p class="muted">Aucune</p>';
+    P.innerHTML = `<h2>${esc(n.id)}</h2><div class="muted">${D.root ? esc(D.root) + '.' + esc(n.id) : ''} · <span class="tag ${n.status}">${STATUS_FR[n.status]}</span></div>
+      ${n.filesAdded.length && n.status !== 'added' ? `<h3>Fichiers ajoutés</h3><ul>${n.filesAdded.map(f => `<li class="mono">${esc(f.split('/').pop())}</li>`).join('')}</ul>` : ''}
+      ${n.filesRemoved.length && n.status !== 'removed' ? `<h3>Fichiers supprimés</h3><ul>${n.filesRemoved.map(f => `<li class="mono">${esc(f.split('/').pop())}</li>`).join('')}</ul>` : ''}
+      <h3>Dépend de (${out.length})</h3>${depList(out, 'to')}
+      <h3>Utilisé par (${inc.length})</h3>${depList(inc, 'from')}
+      ${notesBlock('node', n.id)}`;
+  } else {
+    const e = D.edges[selected.id];
+    const vs = violationsFor(e.id);
+    const byFile = {};
+    for (const r of e.refs) (byFile[r.file] ||= []).push(r.import.split('.').pop());
+    P.innerHTML = `<h2><code>${esc(e.from)}</code> → <code>${esc(e.to)}</code></h2>
+      <div class="muted">Dépendance ${EDGE_FR[e.status]} · ${e.weight || e.weightBefore} import${(e.weight || e.weightBefore) > 1 ? 's' : ''}</div>
+      ${vs.map(v => `<div class="alert"><b>${v.rule === 'cycle' ? 'Cycle' : 'Règle violée : ' + esc(v.rule)}</b>${v.why ? '<br>' + esc(v.why) : ''}</div>`).join('')}
+      <h3>D'où vient cette dépendance</h3><ul>${Object.entries(byFile).map(([f, imps]) => `<li><span class="mono">${esc(f.split('/').slice(-1)[0])}</span><br><span class="muted">${esc(f.split('/src/')[1] ? 'src/' + f.split('/src/')[1].split('/')[0] : '')} · ${imps.map(esc).join(', ')}</span></li>`).join('')}</ul>
+      ${notesBlock('edge', e.id)}`;
+  }
+  P.querySelectorAll('[data-edge]').forEach(li => li.addEventListener('click', () => select({ type: 'edge', id: li.dataset.edge }, true)));
+  P.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => {
+    const note = S.notes.find(n => n.id === b.dataset.id);
+    if (b.dataset.act === 'del') S.notes = S.notes.filter(n => n !== note);
+    else note.status = note.status === 'resolved' ? 'open' : 'resolved';
+    save(); render();
+  }));
+  const add = $('addNote');
+  if (add) {
+    const ta = $('noteText');
+    const submit = () => {
+      const text = ta.value.trim(); if (!text) return;
+      S.notes.push({ id: 'n' + Date.now().toString(36), target: { ...selected }, text, status: 'open', createdAt: new Date().toISOString(), rev: D.toInfo.label });
+      save(); render(); toast('Commentaire ajouté');
+    };
+    add.addEventListener('click', submit);
+    ta.addEventListener('keydown', ev => { if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) submit(); });
+  }
+}
+
+function select(sel, center) {
+  selected = sel;
+  render();
+  if (center && sel && sel.type === 'edge') {
+    const e = D.edges[sel.id], a = S.positions[e.from], b = S.positions[e.to];
+    const r = $('stage').getBoundingClientRect();
+    view.x = r.width / 2 - ((a.x + b.x) / 2 + NODE_W / 2) * view.k;
+    view.y = r.height / 2 - ((a.y + b.y) / 2 + NODE_H / 2) * view.k;
+    applyView();
+  }
+}
+
+// ---------- interaction ----------
+function applyView() { $('world').setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.k})`); $('gridbg').setAttribute('transform', `translate(${view.x % 24},${view.y % 24})`); }
+function toWorld(cx, cy) { const r = $('svg').getBoundingClientRect(); return [(cx - r.left - view.x) / view.k, (cy - r.top - view.y) / view.k]; }
+
+function attachDrag(g, id) {
+  g.addEventListener('pointerdown', ev => {
+    ev.stopPropagation();
+    const start = toWorld(ev.clientX, ev.clientY), p0 = { ...S.positions[id] };
+    let moved = false;
+    g.setPointerCapture(ev.pointerId);
+    const move = e2 => {
+      const w = toWorld(e2.clientX, e2.clientY);
+      const dx = w[0] - start[0], dy = w[1] - start[1];
+      if (!moved && Math.hypot(dx, dy) < 3) return;
+      moved = true; g.classList.add('dragging');
+      S.positions[id] = { x: Math.round(p0.x + dx), y: Math.round(p0.y + dy) };
+      g.setAttribute('transform', `translate(${S.positions[id].x},${S.positions[id].y})`);
+      redrawEdgesSoon();
+    };
+    const up = () => {
+      g.removeEventListener('pointermove', move); g.removeEventListener('pointerup', up);
+      if (moved) { save(); render(); } else select({ type: 'node', id });
+    };
+    g.addEventListener('pointermove', move); g.addEventListener('pointerup', up);
+  });
+}
+let raf = 0;
+function redrawEdgesSoon() { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; renderLinks(); }); }
+
+function initPanZoom() {
+  const svg = $('svg');
+  svg.addEventListener('pointerdown', ev => {
+    if (ev.target.closest('.node, .edge')) return;
+    const sx = ev.clientX, sy = ev.clientY, v0 = { ...view };
+    let moved = false;
+    svg.classList.add('panning'); svg.setPointerCapture(ev.pointerId);
+    const move = e2 => { if (Math.hypot(e2.clientX - sx, e2.clientY - sy) > 3) moved = true; view.x = v0.x + e2.clientX - sx; view.y = v0.y + e2.clientY - sy; applyView(); };
+    const up = () => { svg.classList.remove('panning'); svg.removeEventListener('pointermove', move); svg.removeEventListener('pointerup', up); if (!moved && selected) { selected = null; render(); } };
+    svg.addEventListener('pointermove', move); svg.addEventListener('pointerup', up);
+  });
+  svg.addEventListener('wheel', ev => {
+    ev.preventDefault();
+    const r = svg.getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top;
+    const k = Math.min(2.5, Math.max(0.2, view.k * Math.exp(-ev.deltaY * 0.0015)));
+    view.x = mx - (mx - view.x) * k / view.k; view.y = my - (my - view.y) * k / view.k; view.k = k;
+    applyView();
+  }, { passive: false });
+}
+function fit() {
+  const ids = Object.values(D.nodes).filter(visibleNode).map(n => n.id);
+  if (!ids.length) return;
+  const xs = ids.map(i => S.positions[i].x), ys = ids.map(i => S.positions[i].y);
+  const minX = Math.min(...xs), minY = Math.min(...ys) - 30, maxX = Math.max(...xs) + NODE_W, maxY = Math.max(...ys) + NODE_H;
+  const r = $('stage').getBoundingClientRect();
+  const k = Math.min(1.3, Math.max(0.2, Math.min((r.width - 60) / (maxX - minX), (r.height - 90) / (maxY - minY))));
+  view = { k, x: (r.width - (maxX - minX) * k) / 2 - minX * k, y: 30 + (r.height - 60 - (maxY - minY) * k) / 2 - minY * k };
+  applyView();
+}
+
+function notesMarkdown() {
+  const list = S.notes.filter(n => n.status !== 'resolved');
+  if (!list.length) return '';
+  let md = `# Commentaires d'architecture — ${D.repoName} (${D.fromInfo.label} → ${D.toInfo.label})\n\n`;
+  md += `Les modules sont des packages Kotlin sous \`${D.root}\`. Traite chaque point, puis relance archdiff pour vérifier.\n\n`;
+  for (const n of list) {
+    if (n.target.type === 'edge') {
+      const e = D.edges[n.target.id];
+      md += `- **Dépendance \`${e ? e.from + ' → ' + e.to : n.target.id}\`** : ${n.text}\n`;
+      if (e) { const files = [...new Set(e.refs.map(r => r.file))]; md += files.map(f => `  - vient de \`${f}\``).join('\n') + '\n'; }
+    } else md += `- **Module \`${n.target.id}\`** : ${n.text}\n`;
+  }
+  return md;
+}
+
+async function boot() {
+  try { await load(); } catch (e) { document.body.innerHTML = `<div id="err">Impossible de charger le diff : ${esc(e.message)}</div>`; return; }
+  const hadPositions = Object.keys(S.positions).length > 0;
+  const st = D.stats;
+  onlyChanges = !!(st.nodesAdded || st.nodesRemoved || st.edgesAdded || st.edgesRemoved || D.violations.length);
+  $('onlyChanges').checked = onlyChanges;
+  autoLayout(false);
+  if (!hadPositions) save();
+  initPanZoom();
+  render();
+  requestAnimationFrame(fit);
+  $('fit').onclick = fit;
+  $('relayout').onclick = () => { autoLayout(true); save(); render(); fit(); };
+  $('onlyChanges').onchange = ev => { onlyChanges = ev.target.checked; render(); fit(); };
+  $('copyNotes').onclick = async () => {
+    const md = notesMarkdown();
+    if (!md) return toast('Aucun commentaire ouvert');
+    try { await navigator.clipboard.writeText(md); toast('Copié, colle-le à l\'agent'); }
+    catch { const ta = document.createElement('textarea'); ta.value = md; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); toast('Copié'); }
+  };
+  addEventListener('keydown', ev => { if (ev.key === 'Escape' && document.activeElement.tagName !== 'TEXTAREA') { selected = null; render(); } });
+}
+boot();
+</script>
+</body>
+</html>
