@@ -28,7 +28,7 @@ node examples/demo.js --serve   # petite appli Kotlin fictive, deux commits, deu
 | `archdiff export FROM TO -o diff.html` | Page autonome, sans serveur (à joindre à une PR par exemple). |
 | `archdiff notes` | Les commentaires ouverts, en Markdown, prêts pour l'agent. |
 
-Options : `--depth N` (finesse des modules, 2 par défaut), `--root com.ma.app`, `--tests`, `--repo DIR`, `--port N`.
+Options : `--by gradle|package`, `--depth N` (finesse des modules en découpage par package, 2 par défaut), `--root com.ma.app`, `--tests`, `--repo DIR`, `--port N`, `--no-open`.
 
 ## Sur une PR Android
 
@@ -72,6 +72,19 @@ jobs:
 Rien ne sort de GitHub : pas de service externe, le code reste dans le runner.
 
 `archdiff report FROM TO` produit le même Markdown en local.
+
+## Projets multi-modules
+
+Si le dépôt a un `settings.gradle(.kts)` avec plusieurs `include`, archdiff raisonne en **modules Gradle** : une boîte par module (`:core:data`, `:feature:checkout:impl`…), un cadre par groupe (`core`, `feature`…). Les flèches viennent de deux sources, distinguées au clic sur une flèche :
+
+- les **`import`** qui pointent vers un symbole déclaré dans un autre module ;
+- les **dépendances déclarées** dans les `build.gradle(.kts)` : `implementation(project(":x"))`, `api(projects.core.data)`… (les configurations de test sont ignorées sans `--tests`).
+
+Une dépendance déclarée sans aucun import est signalée (peut-être superflue) ; un import sans déclaration directe aussi (transitivité `api` ou plugin de convention). Les changements de `build.gradle.kts` apparaissent dans le diff du module. Pour revenir au découpage par packages : `--by package`.
+
+**Vue Impact** (cochée par défaut dès qu'il y a des changements) : seuls les modules touchés par la branche sont affichés en entier, leurs **voisins directs** en version compacte, et le reste est **replié** par cadre (« + 48 inchangés ▸ », un clic pour déplier). Seules les flèches qui touchent un module modifié sont tracées. Le fil d'Ariane indique « Impact : 4 touchés + 15 voisins sur 30 ».
+
+Pour essayer : `node examples/multimodule.js --serve` (une appli fictive de 30 modules et une branche qui casse deux règles).
 
 ## Deux vues
 

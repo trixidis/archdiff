@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { parseKotlin } = require('./kotlin');
+const { readGradleProject } = require('./gradle');
 
 const WORKTREE = 'WORKTREE';
 
@@ -13,13 +14,12 @@ function git(repo, args) {
   return execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
 }
 
-function listKotlinFiles(repo, rev) {
+function listAllFiles(repo, rev) {
   if (rev === WORKTREE) {
     const out = git(repo, ['ls-files', '--cached', '--others', '--exclude-standard']);
-    return out.split('\n').filter(f => f.endsWith('.kt') && fs.existsSync(path.join(repo, f)));
+    return out.split('\n').filter(f => f && fs.existsSync(path.join(repo, f)));
   }
-  const out = git(repo, ['ls-tree', '-r', '--name-only', rev]);
-  return out.split('\n').filter(f => f.endsWith('.kt'));
+  return git(repo, ['ls-tree', '-r', '--name-only', rev]).split('\n').filter(Boolean);
 }
 
 function readFiles(repo, rev, files) {
@@ -46,7 +46,9 @@ const PKG_RE = /^\s*package\s+([\w.]+)/m;
 const IMPORT_RE = /^\s*import\s+([\w.]+)(\.\*)?(?:\s+as\s+\w+)?\s*$/gm;
 
 function isTestPath(f) {
-  return /(^|\/)(test|androidTest|commonTest|androidUnitTest|iosTest|jvmTest|testFixtures)(\/|$)/.test(f);
+  // Any source set whose name contains "test" (test, androidTest, testDemo, testFixtures…), and benchmarks.
+  return /(^|\/)(test|androidTest|commonTest|androidUnitTest|iosTest|jvmTest|testFixtures)(\/|$)/.test(f)
+    || /(^|\/)src\/[^/]*[tT]est[^/]*\//.test(f) || /(^|\/)src\/[^/]*[bB]enchmark[^/]*\//.test(f);
 }
 
 function sourceSetOf(f) {
@@ -99,7 +101,8 @@ function commonPrefix(pkgs) {
  */
 function extractGraph(opts) {
   const { repo, rev, depth = 2, includeTests = false } = opts;
-  let files = listKotlinFiles(repo, rev);
+  const allFiles = listAllFiles(repo, rev);
+  let files = allFiles.filter(f => f.endsWith('.kt') && !f.endsWith('.gradle.kts'));
   if (!includeTests) files = files.filter(f => !isTestPath(f));
   const parsed = [];
   for (const [file, src] of readFiles(repo, rev, files)) {
@@ -111,6 +114,12 @@ function extractGraph(opts) {
     while ((m = IMPORT_RE.exec(src))) imports.push({ name: m[1], wildcard: !!m[2] });
     const loc = src.split('\n').length;
     parsed.push({ file, pkg: pm[1], imports, loc, src });
+  }
+  if (opts.by !== 'package') {
+    const readOne = f => { const r = readFiles(repo, rev, [f]); return r.length ? r[0][1] : null; };
+    const gp = readGradleProject(readOne, allFiles);
+    if (gp) return gradleGraph(opts, gp, parsed);
+    if (opts.by === 'gradle') throw new Error('Pas de projet Gradle multi-modules (settings.gradle[.kts] avec au moins 2 include).');
   }
   const allPkgs = [...new Set(parsed.map(p => p.pkg))];
   // Root: given explicitly, or the longest prefix shared by every package (but never the whole of a package).
@@ -161,7 +170,81 @@ function extractGraph(opts) {
       if (e.refs.length < 50) e.refs.push({ file: p.file, import: imp.name });
     }
   }
-  const graph = { rev, root, depth, nodes, edges };
+  const graph = { rev, root, depth, nodes, edges, mode: 'package' };
+  Object.defineProperty(graph, 'sources', { value: sources, enumerable: false });
+  return graph;
+}
+
+const hash = t => crypto.createHash('sha1').update(t).digest('hex').slice(0, 12);
+const TYPEALIAS_RE = /^\s*(?:(?:public|internal|private)\s+)?typealias\s+(\w+)/gm;
+
+/**
+ * One node per Gradle module. Edges come from two sources, kept apart on each edge:
+ * imports that resolve to a symbol declared in another module, and project() dependencies
+ * declared in build files.
+ */
+function gradleGraph(opts, gp, parsed) {
+  const { rev, includeTests = false } = opts;
+  const nodes = {}, edges = {}, sources = {};
+  for (const m of gp.modules) {
+    const id = m.path.slice(1), segs = id.split(':');
+    const n = nodes[id] = { id, layer: segs.length > 1 ? segs[0] : '(racine)', label: segs.length > 1 ? segs.slice(1).join(':') : id, gradlePath: m.path, files: [], loc: 0, sourceSets: [], hashes: {}, buildFile: m.buildFile };
+    if (m.buildFile && m.buildText != null) { sources[m.buildFile] = m.buildText; n.hashes[m.buildFile] = hash(m.buildText); }
+  }
+  // Which module declares each top-level symbol (class, function, property, typealias)?
+  const fqn = new Map(), pkgMods = new Map();
+  const addTo = (map, k, v) => { let s = map.get(k); if (!s) map.set(k, s = new Set()); s.add(v); };
+  for (const p of parsed) {
+    const mod = gp.moduleOf(p.file);
+    if (!mod) continue;
+    p.mod = mod.slice(1);
+    addTo(pkgMods, p.pkg, p.mod);
+    let decls = [];
+    try { decls = parseKotlin(p.src); } catch {}
+    for (const c of decls) {
+      if (c.kind === 'file') for (const mm of c.members) addTo(fqn, p.pkg + '.' + mm.name.split('.').pop(), p.mod);
+      else if (!c.name.includes('.')) addTo(fqn, p.pkg + '.' + c.name, p.mod);
+    }
+    let t; TYPEALIAS_RE.lastIndex = 0;
+    while ((t = TYPEALIAS_RE.exec(p.src))) addTo(fqn, p.pkg + '.' + t[1], p.mod);
+  }
+  const declared = {};
+  for (const m of gp.modules) declared[m.path.slice(1)] = new Set(m.deps.filter(d => includeTests || !d.test).map(d => d.to.slice(1)));
+  const resolve = (from, name, wildcard) => {
+    let set = null;
+    if (wildcard) set = pkgMods.get(name);
+    else {
+      const parts = name.split('.');
+      for (let i = parts.length; i > 1 && !set; i--) set = fqn.get(parts.slice(0, i).join('.'));
+    }
+    if (!set || set.has(from)) return null;
+    if (set.size === 1) return [...set][0];
+    // Same symbol in several modules (e.g. a test double): prefer the one the module depends on.
+    return [...set].find(m => declared[from].has(m)) || [...set].sort()[0];
+  };
+  const edge = (from, to) => (edges[`${from}->${to}`] ||= { id: `${from}->${to}`, from, to, weight: 0, refs: [], gradle: false });
+  for (const p of parsed) {
+    if (!p.mod) continue;
+    const n = nodes[p.mod];
+    n.files.push(p.file); n.loc += p.loc;
+    sources[p.file] = p.src; n.hashes[p.file] = hash(p.src);
+    const ss = sourceSetOf(p.file);
+    if (!n.sourceSets.includes(ss)) n.sourceSets.push(ss);
+    for (const imp of p.imports) {
+      const to = resolve(p.mod, imp.name, imp.wildcard);
+      if (!to) continue;
+      const e = edge(p.mod, to);
+      e.weight++;
+      if (e.refs.length < 50) e.refs.push({ file: p.file, import: imp.name });
+    }
+  }
+  for (const m of gp.modules) for (const d of m.deps) {
+    if (d.test && !includeTests) continue;
+    const e = edge(m.path.slice(1), d.to.slice(1));
+    e.gradle = true;
+    if (!(e.configs ||= []).includes(d.config)) e.configs.push(d.config);
+  }
+  const graph = { rev, root: '', depth: 0, nodes, edges, mode: 'gradle' };
   Object.defineProperty(graph, 'sources', { value: sources, enumerable: false });
   return graph;
 }
@@ -234,10 +317,12 @@ function diffMembers(before, after) {
 /** Class- and member-level review of one module between two graphs. */
 function reviewNode(a, b, na, nb) {
   const filesA = na ? na.files : [], filesB = nb ? nb.files : [];
-  const changedFiles = [...new Set([...filesA, ...filesB])].filter(f =>
+  const withBuild = (n, fs) => n && n.buildFile ? [...fs, n.buildFile] : fs;
+  const allA = withBuild(na, filesA), allB = withBuild(nb, filesB);
+  const changedFiles = [...new Set([...allA, ...allB])].filter(f =>
     !(na && nb && na.hashes[f] && nb.hashes[f] && na.hashes[f] === nb.hashes[f]));
   if (!changedFiles.length) return null;
-  const files = changedFiles.map(f => ({ file: f, status: !filesA.includes(f) ? 'added' : !filesB.includes(f) ? 'removed' : 'modified' }));
+  const files = changedFiles.map(f => ({ file: f, status: !allA.includes(f) ? 'added' : !allB.includes(f) ? 'removed' : 'modified' }));
   // Compare every declaration of the module (so a class moved between files is matched by name),
   // but only report classes touched by a changed file.
   const DA = declsOf(a, filesA), DB = declsOf(b, filesB);
@@ -296,11 +381,12 @@ function diffGraphs(a, b, rules) {
     else if (!nb) status = 'removed';
     else {
       const fa = new Set(na.files), fb = new Set(nb.files);
-      if (na.files.some(f => !fb.has(f)) || nb.files.some(f => !fa.has(f)) || nb.files.some(f => na.hashes[f] !== nb.hashes[f])) status = 'changed';
+      const tracked = n => n.buildFile ? [...n.files, n.buildFile] : n.files;
+      if (na.files.some(f => !fb.has(f)) || nb.files.some(f => !fa.has(f)) || tracked(nb).some(f => na.hashes[f] !== nb.hashes[f])) status = 'changed';
     }
     const review = (a.sources && b.sources) ? reviewNode(a, b, na, nb) : null;
     nodes[id] = {
-      id, layer: base.layer, status,
+      id, layer: base.layer, label: base.label, gradlePath: base.gradlePath, buildFile: base.buildFile, status,
       files: base.files, loc: nb ? nb.loc : 0, locBefore: na ? na.loc : 0,
       filesAdded: nb && na ? nb.files.filter(f => !na.files.includes(f)) : nb ? nb.files : [],
       filesRemoved: na && nb ? na.files.filter(f => !nb.files.includes(f)) : na ? na.files : [],
@@ -320,6 +406,10 @@ function diffGraphs(a, b, rules) {
       weight: eb ? eb.weight : 0, weightBefore: ea ? ea.weight : 0,
       refs: base.refs,
     };
+    if (b.mode === 'gradle') {
+      edges[id].gradle = !!(eb && eb.gradle); edges[id].gradleBefore = !!(ea && ea.gradle);
+      if (base.configs) edges[id].configs = base.configs;
+    }
   }
   // Cycles between two nodes are worth flagging on their own.
   const violations = checkRules(b, rules).map(v => ({ ...v, new: !checkRules(a, rules).some(o => o.edge === v.edge) }));
@@ -330,7 +420,7 @@ function diffGraphs(a, b, rules) {
   }
   const count = (obj, s) => Object.values(obj).filter(x => x.status === s).length;
   return {
-    from: a.rev, to: b.rev, root: b.root, depth: b.depth,
+    from: a.rev, to: b.rev, root: b.root, depth: b.depth, mode: b.mode,
     nodes, edges, violations,
     stats: {
       nodesAdded: count(nodes, 'added'), nodesRemoved: count(nodes, 'removed'), nodesChanged: count(nodes, 'changed'),

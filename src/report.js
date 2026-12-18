@@ -55,7 +55,7 @@ function reportMarkdown(d, { link } = {}) {
   const linesR = changedMods.reduce((a, n) => a + n.review.files.reduce((x, f) => x + (f.removed || 0), 0), 0);
 
   let md = `${MARKER}\n## Architecture de la PR\n\n`;
-  md += `\`${d.fromInfo.label}\` → \`${d.toInfo.label}\` · racine \`${d.root}\`\n\n`;
+  md += `\`${d.fromInfo.label}\` → \`${d.toInfo.label}\` · ${d.mode === "gradle" ? "modules Gradle" : "racine \`" + d.root + "\`"}\n\n`;
   const verdict = newV.length ? `**${newV.length} nouvelle${newV.length > 1 ? 's' : ''} violation${newV.length > 1 ? 's' : ''} des règles d'architecture**`
     : s.edgesAdded || s.edgesRemoved || s.nodesAdded || s.nodesRemoved ? "Pas de nouvelle violation, mais l'architecture bouge"
     : "Pas de changement d'architecture";

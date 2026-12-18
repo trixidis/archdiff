@@ -11,9 +11,12 @@ inputs:
   head:
     description: Révision de la PR.
     default: ${{ github.event.pull_request.head.sha }}
+  by:
+    description: "Découpage : gradle (modules du settings.gradle) ou package. Vide = gradle si le projet a plusieurs modules."
+    default: ''
   depth:
-    description: Profondeur des modules sous le package racine.
-    default: '2'
+    description: Profondeur des modules sous le package racine (découpage par package).
+    default: ''
   root:
     description: Package racine (détecté automatiquement si vide).
     default: ''
@@ -42,6 +45,7 @@ runs:
         BASE: ${{ inputs.base }}
         HEAD: ${{ inputs.head }}
         DEPTH: ${{ inputs.depth }}
+        BY: ${{ inputs.by }}
         ROOT: ${{ inputs.root }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       run: |
@@ -51,12 +55,14 @@ runs:
           exit 2
         fi
         START=$(git merge-base "$BASE" "$HEAD")
-        OPTS=(--depth "$DEPTH")
+        OPTS=()
+        [ -n "$BY" ] && OPTS+=(--by "$BY")
+        [ -n "$DEPTH" ] && OPTS+=(--depth "$DEPTH")
         [ -n "$ROOT" ] && OPTS+=(--root "$ROOT")
         mkdir -p "$RUNNER_TEMP/archdiff"
-        node "$GITHUB_ACTION_PATH/bin/archdiff.js" export "$START" "$HEAD" "${OPTS[@]}" -o "$RUNNER_TEMP/archdiff/archdiff.html"
+        node "$GITHUB_ACTION_PATH/bin/archdiff.js" export "$START" "$HEAD" ${OPTS[@]+"${OPTS[@]}"} -o "$RUNNER_TEMP/archdiff/archdiff.html"
         set +e
-        node "$GITHUB_ACTION_PATH/bin/archdiff.js" report "$START" "$HEAD" "${OPTS[@]}" --link "$RUN_URL#artifacts" --out "$RUNNER_TEMP/archdiff/report.md"
+        node "$GITHUB_ACTION_PATH/bin/archdiff.js" report "$START" "$HEAD" ${OPTS[@]+"${OPTS[@]}"} --link "$RUN_URL#artifacts" --out "$RUNNER_TEMP/archdiff/report.md"
         CODE=$?
         set -e
         [ "$CODE" -gt 1 ] && exit "$CODE"

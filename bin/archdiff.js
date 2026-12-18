@@ -25,7 +25,9 @@ FROM / TO : n'importe quelle révision Git. Par défaut FROM = point de départ 
 
 Options:
   --repo DIR      dépôt à analyser (défaut : dossier courant)
-  --depth N       profondeur des modules sous la racine (défaut : 2)
+  --by MODE       découpage : gradle (modules du settings.gradle) ou package (défaut : gradle si
+                  le projet a plusieurs modules Gradle, sinon package)
+  --depth N       profondeur des modules sous la racine (défaut : 2, implique --by package)
   --root PKG      package racine (défaut : préfixe commun détecté)
   --tests         inclure les sources de test
   --port N        port du serveur (défaut : 4747)
@@ -97,9 +99,9 @@ function branchStart(repo, base, head = 'HEAD') {
 
 function compute(repo, from, to, opt) {
   checkRev(repo, from); checkRev(repo, to);
-  const common = { repo, depth: Number(opt.depth || 2), root: opt.root, includeTests: !!opt.tests };
+  const common = { repo, depth: Number(opt.depth || 2), root: opt.root, includeTests: !!opt.tests, by: opt.by || (opt.root || opt.depth ? 'package' : 'auto') };
   const b = extractGraph({ ...common, rev: to });
-  const a = extractGraph({ ...common, rev: from, root: common.root ?? b.root });
+  const a = extractGraph({ ...common, rev: from, root: common.root ?? b.root, by: b.mode });
   const rules = readJson(path.join(stateDir(repo), 'rules.json'), {});
   const d = diffGraphs(a, b, rules);
   // Attach the real git diff of every changed file to the module's review.
@@ -118,7 +120,7 @@ function compute(repo, from, to, opt) {
 
 function printSummary(d) {
   const s = d.stats;
-  console.log(`${d.repoName}  ${d.fromInfo.label} → ${d.toInfo.label}   (racine ${d.root || '-'}, profondeur ${d.depth})`);
+  console.log(`${d.repoName}  ${d.fromInfo.label} → ${d.toInfo.label}   (${d.mode === 'gradle' ? 'modules Gradle' : `racine ${d.root || '-'}, profondeur ${d.depth}`})`);
   console.log(`modules  +${s.nodesAdded}  -${s.nodesRemoved}  ~${s.nodesChanged}     dépendances  +${s.edgesAdded}  -${s.edgesRemoved}`);
   for (const n of Object.values(d.nodes)) if (n.status === 'added' || n.status === 'removed')
     console.log(`  ${n.status === 'added' ? '+' : '-'} module ${n.id}`);
