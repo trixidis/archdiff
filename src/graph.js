@@ -4,6 +4,8 @@
 const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
+const { parseKotlin } = require('./kotlin');
 
 const WORKTREE = 'WORKTREE';
 
@@ -81,7 +83,7 @@ function extractGraph(opts) {
     IMPORT_RE.lastIndex = 0;
     while ((m = IMPORT_RE.exec(src))) imports.push({ name: m[1], wildcard: !!m[2] });
     const loc = src.split('\n').length;
-    parsed.push({ file, pkg: pm[1], imports, loc });
+    parsed.push({ file, pkg: pm[1], imports, loc, src });
   }
   const allPkgs = [...new Set(parsed.map(p => p.pkg))];
   // Root: given explicitly, or the longest prefix shared by every package (but never the whole of a package).
@@ -112,12 +114,16 @@ function extractGraph(opts) {
 
   const nodes = {};
   const edges = {};
+  // Kept out of the JSON output (non-enumerable): file contents, used to diff declarations.
+  const sources = {};
   for (const p of parsed) {
     const from = nodeOf(p.pkg);
     if (!from) continue;
     const n = (nodes[from] ||= { id: from, layer: from.split('.')[0], files: [], loc: 0, sourceSets: [] });
     n.files.push(p.file);
     n.loc += p.loc;
+    sources[p.file] = p.src;
+    (n.hashes ||= {})[p.file] = crypto.createHash('sha1').update(p.src).digest('hex').slice(0, 12);
     const ss = sourceSetOf(p.file);
     if (!n.sourceSets.includes(ss)) n.sourceSets.push(ss);
     for (const imp of p.imports) {
@@ -131,7 +137,9 @@ function extractGraph(opts) {
       if (e.refs.length < 50) e.refs.push({ file: p.file, import: imp.name });
     }
   }
-  return { rev, root, depth, nodes, edges };
+  const graph = { rev, root, depth, nodes, edges };
+  Object.defineProperty(graph, 'sources', { value: sources, enumerable: false });
+  return graph;
 }
 
 function globToRe(glob) {
@@ -150,6 +158,88 @@ function checkRules(graph, rules) {
   return out;
 }
 
+const MAX_LINES = 400;
+const norm = t => (t || '').replace(/\s+/g, ' ').trim();
+const cap = t => { const l = (t || '').split('\n'); return l.length > MAX_LINES ? l.slice(0, MAX_LINES).join('\n') + '\n…' : (t || ''); };
+const kindGroup = k => (k === 'val' || k === 'var') ? 'prop' : k;
+
+function declsOf(graph, files) {
+  const out = new Map();
+  for (const f of files) {
+    const src = graph.sources[f];
+    if (src == null) continue;
+    let decls;
+    try { decls = parseKotlin(src, f.split('/').pop()); } catch { continue; }
+    for (const c of decls) {
+      const key = c.kind === 'file' ? `(fichier) ${c.name}` : c.name;
+      if (!out.has(key)) out.set(key, { ...c, key, file: f });
+    }
+  }
+  return out;
+}
+
+function keyMembers(members) {
+  const count = {};
+  for (const m of members) { const k = kindGroup(m.kind) + ':' + m.name; count[k] = (count[k] || 0) + 1; }
+  return members.map(m => {
+    const base = kindGroup(m.kind) + ':' + m.name;
+    return [count[base] > 1 ? `${base}(${m.paramTypes || ''})` : base, m];
+  });
+}
+
+function diffMembers(before, after) {
+  const A = new Map(keyMembers(before)), B = new Map(keyMembers(after));
+  const out = [];
+  for (const [key, m] of B) {
+    const o = A.get(key);
+    let status = 'unchanged';
+    if (!o) status = 'added';
+    else if (o.signature !== m.signature) status = 'signature';
+    else if (norm(o.text) !== norm(m.text)) status = 'body';
+    const entry = { key, kind: m.kind, name: m.name, signature: m.signature, visibility: m.visibility, line: m.line, status };
+    if (o && o.signature !== m.signature) entry.signatureBefore = o.signature;
+    if (status !== 'unchanged') { entry.after = cap(m.text); if (o) entry.before = cap(o.text); }
+    out.push(entry);
+  }
+  for (const [key, o] of A) if (!B.has(key))
+    out.push({ key, kind: o.kind, name: o.name, signature: o.signature, visibility: o.visibility, line: o.line, status: 'removed', before: cap(o.text) });
+  return out;
+}
+
+/** Class- and member-level review of one module between two graphs. */
+function reviewNode(a, b, na, nb) {
+  const filesA = na ? na.files : [], filesB = nb ? nb.files : [];
+  const changedFiles = [...new Set([...filesA, ...filesB])].filter(f =>
+    !(na && nb && na.hashes[f] && nb.hashes[f] && na.hashes[f] === nb.hashes[f]));
+  if (!changedFiles.length) return null;
+  const files = changedFiles.map(f => ({ file: f, status: !filesA.includes(f) ? 'added' : !filesB.includes(f) ? 'removed' : 'modified' }));
+  // Compare every declaration of the module (so a class moved between files is matched by name),
+  // but only report classes touched by a changed file.
+  const DA = declsOf(a, filesA), DB = declsOf(b, filesB);
+  const touched = new Set(changedFiles);
+  const classes = [];
+  const counts = { added: 0, removed: 0, modified: 0 };
+  for (const key of new Set([...DA.keys(), ...DB.keys()])) {
+    const ca = DA.get(key), cb = DB.get(key);
+    if (!touched.has((cb || ca).file) && !(ca && touched.has(ca.file))) continue;
+    const members = diffMembers(ca ? ca.members : [], cb ? cb.members : []);
+    let status = !ca ? 'added' : !cb ? 'removed' : (ca.signature !== cb.signature || members.some(m => m.status !== 'unchanged')) ? 'changed' : 'unchanged';
+    if (status === 'unchanged') continue;
+    for (const m of members) {
+      if (m.status === 'added') counts.added++;
+      else if (m.status === 'removed') counts.removed++;
+      else if (m.status !== 'unchanged') counts.modified++;
+    }
+    const c = cb || ca;
+    const entry = { key, name: c.name, kind: c.kind, file: c.file, line: c.line, status, signature: c.signature, members };
+    if (ca && cb && ca.signature !== cb.signature) entry.signatureBefore = ca.signature;
+    classes.push(entry);
+  }
+  const order = { changed: 0, added: 1, removed: 2 };
+  classes.sort((x, y) => order[x.status] - order[y.status] || x.name.localeCompare(y.name));
+  return { files, classes, counts };
+}
+
 function diffGraphs(a, b, rules) {
   const nodes = {};
   const ids = new Set([...Object.keys(a.nodes), ...Object.keys(b.nodes)]);
@@ -161,13 +251,16 @@ function diffGraphs(a, b, rules) {
     else if (!nb) status = 'removed';
     else {
       const fa = new Set(na.files), fb = new Set(nb.files);
-      if (na.files.some(f => !fb.has(f)) || nb.files.some(f => !fa.has(f))) status = 'changed';
+      if (na.files.some(f => !fb.has(f)) || nb.files.some(f => !fa.has(f)) || nb.files.some(f => na.hashes[f] !== nb.hashes[f])) status = 'changed';
     }
+    const review = (a.sources && b.sources) ? reviewNode(a, b, na, nb) : null;
     nodes[id] = {
       id, layer: base.layer, status,
       files: base.files, loc: nb ? nb.loc : 0, locBefore: na ? na.loc : 0,
       filesAdded: nb && na ? nb.files.filter(f => !na.files.includes(f)) : nb ? nb.files : [],
       filesRemoved: na && nb ? na.files.filter(f => !nb.files.includes(f)) : na ? na.files : [],
+      filesModified: na && nb ? nb.files.filter(f => na.hashes[f] && na.hashes[f] !== nb.hashes[f]) : [],
+      review,
     };
   }
   const edges = {};

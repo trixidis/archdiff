@@ -62,3 +62,19 @@ test('removed module and edge are reported', () => {
   assert.strictEqual(d.edges['a->b'].status, 'removed');
   assert.strictEqual(d.stats.nodesRemoved, 1);
 });
+
+test('review lists member-level changes inside a modified module', () => {
+  const repo = repoWith([
+    { 'a/V.kt': 'package com.app.ui\n\nclass V(val a: Int) {\n    fun keep() = 1\n    fun edit() { println(1) }\n    fun sig(x: Int) {}\n    fun gone() {}\n}\n', 'a/D.kt': K('com.app.domain') },
+    { 'a/V.kt': 'package com.app.ui\n\nclass V(val a: Int, val b: String) {\n    fun keep() = 1\n    fun edit() { println(2) }\n    fun sig(x: Long) {}\n    fun fresh() {}\n}\n' },
+  ]);
+  const opts = { repo, depth: 1, root: 'com.app' };
+  const d = diffGraphs(extractGraph({ ...opts, rev: 'HEAD~1' }), extractGraph({ ...opts, rev: 'HEAD' }), {});
+  assert.strictEqual(d.nodes.ui.status, 'changed');
+  assert.strictEqual(d.nodes.domain.review, null);
+  const v = d.nodes.ui.review.classes.find(c => c.name === 'V');
+  const st = Object.fromEntries(v.members.map(m => [m.name, m.status]));
+  assert.deepStrictEqual(st, { a: 'unchanged', b: 'added', keep: 'unchanged', edit: 'body', sig: 'signature', fresh: 'added', gone: 'removed' });
+  assert.match(v.members.find(m => m.name === 'edit').before, /println\(1\)/);
+  assert.deepStrictEqual(d.nodes.ui.review.counts, { added: 2, removed: 1, modified: 2 });
+});

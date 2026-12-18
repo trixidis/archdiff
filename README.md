@@ -36,7 +36,19 @@ Options : `--depth N` (finesse des modules, 2 par défaut), `--root com.ma.app`,
 - **Rouge épais avec un !** : règle d'architecture violée, ou cycle entre deux modules.
 - **Glisser** un module pour le placer ; la disposition est gardée d'un commit à l'autre.
 - **Cliquer** un module : ses dépendances entrantes et sortantes. Cliquer une flèche : les fichiers et imports qui la créent.
-- **Commenter** : sur un module ou une flèche. « Résolu » quand c'est corrigé.
+- **Commenter** : sur un module, une flèche, ou une méthode / propriété précise. « Résolu » quand c'est corrigé.
+
+### Revue du code
+
+Clique un module modifié : le panneau s'élargit et liste, **classe par classe**, ce qui a bougé :
+
+| Étiquette | Sens |
+|---|---|
+| `AJOUTÉ` / `SUPPRIMÉ` | propriété, méthode, constructeur ou bloc `init` apparu ou disparu |
+| `SIGNATURE` | paramètres, type de retour, visibilité ou modificateurs changés (ancienne et nouvelle signature affichées) |
+| `CODE MODIFIÉ` | même signature, corps différent |
+
+Clique une ligne pour voir le **diff du code de ce membre** et le commenter. Les paramètres `val`/`var` du constructeur comptent comme des propriétés, les fonctions de haut niveau (`@Composable` par exemple) sont regroupées par fichier, et une classe déplacée d'un fichier à l'autre dans le même module est reconnue par son nom. Les boîtes du diagramme affichent le total `+ajouts ~modifs −suppressions`.
 - **Changements seulement** (coché par défaut s'il y a des changements) : masque ce qui n'a pas bougé.
 
 ## Les fichiers dans ton projet
@@ -75,7 +87,7 @@ puis `archdiff diff origin/main HEAD` : aucune nouvelle violation n'est accepté
 
 ## Comment c'est calculé
 
-Pour chaque fichier `.kt` de la révision (lu directement dans Git, sans checkout) : sa déclaration `package` et ses `import`. Un module = le package tronqué à `--depth` segments sous la racine. Un import vers un autre module = une flèche. Les imports externes (Compose, Ktor…) sont ignorés.
+Pour chaque fichier `.kt` de la révision (lu directement dans Git, sans checkout) : sa déclaration `package` et ses `import`. Pour la revue, un analyseur léger (`src/kotlin.js`) lit les déclarations de classes, propriétés et fonctions en ignorant commentaires et chaînes ; ce n'est pas un compilateur, mais il passe sur tout le code de Now in Android sans erreur. Un module = le package tronqué à `--depth` segments sous la racine. Un import vers un autre module = une flèche. Les imports externes (Compose, Ktor…) sont ignorés.
 
 Limites connues de cette v0 : les références au même package sans import ne comptent pas (normal, c'est le même module), les appels par nom complet sans import non plus, et les modules Gradle ne sont pas encore une granularité à part.
 

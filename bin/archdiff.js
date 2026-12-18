@@ -100,9 +100,11 @@ function notesMarkdown(repo, all) {
   const list = notes.filter(n => all || n.status !== 'resolved');
   if (!list.length) return 'Aucun commentaire d\'architecture ouvert.\n';
   let md = `# Commentaires d'architecture (${list.length})\n\n`;
-  md += 'Chaque commentaire vise un module (package Kotlin) ou une dépendance entre modules.\n\n';
+  md += 'Chaque commentaire vise un module (package Kotlin), une dépendance entre modules, ou une classe / méthode / propriété précise.\n\n';
   for (const n of list) {
-    const target = n.target.type === 'edge' ? `dépendance \`${n.target.id.replace('->', ' → ')}\`` : `module \`${n.target.id}\``;
+    const target = n.target.type === 'edge' ? `dépendance \`${n.target.id.replace('->', ' → ')}\``
+      : n.target.type === 'member' ? `\`${n.target.label}\` (\`${n.target.file}\` ligne ${n.target.line}, \`${n.target.signature}\`)`
+      : `module \`${n.target.id}\``;
     md += `- [${n.status === 'resolved' ? 'x' : ' '}] **${target}** (${n.id}) : ${n.text}\n`;
   }
   return md;

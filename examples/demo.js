@@ -17,26 +17,159 @@ const write = (files) => {
     fs.writeFileSync(p, src);
   }
 };
-const kt = (pkg, imports, body = 'class Placeholder') =>
-  `package fr.pantry.${pkg}\n\n${imports.map(i => `import fr.pantry.${i}`).join('\n')}\n\n${body}\n`;
+const P = 'fr.pantry';
 
 git('init', '-q', '-b', 'main');
 git('config', 'user.email', 'demo@archdiff'); git('config', 'user.name', 'archdiff demo');
 
 // --- commit 1: clean architecture ---
 write({
-  'domain/model/Item.kt': kt('domain.model', []),
-  'domain/model/Pantry.kt': kt('domain.model', []),
-  'domain/repository/ItemRepository.kt': kt('domain.repository', ['domain.model.Item']),
-  'domain/usecase/AddItem.kt': kt('domain.usecase', ['domain.model.Item', 'domain.repository.ItemRepository']),
-  'domain/usecase/ListItems.kt': kt('domain.usecase', ['domain.model.Item', 'domain.repository.ItemRepository']),
-  'data/local/ItemDao.kt': kt('data.local', []),
-  'data/repository/ItemRepositoryImpl.kt': kt('data.repository', ['domain.repository.ItemRepository', 'domain.model.Item', 'data.local.ItemDao']),
-  'presentation/list/ListViewModel.kt': kt('presentation.list', ['domain.usecase.ListItems', 'domain.usecase.AddItem', 'domain.model.Item']),
-  'ui/list/ListScreen.kt': kt('ui.list', ['presentation.list.ListViewModel', 'ui.theme.PantryTheme', 'ui.components.ItemRow']),
-  'ui/components/ItemRow.kt': kt('ui.components', ['domain.model.Item', 'ui.theme.PantryTheme']),
-  'ui/theme/Theme.kt': kt('ui.theme', []),
-  'di/AppModule.kt': kt('di', ['data.repository.ItemRepositoryImpl', 'domain.repository.ItemRepository', 'presentation.list.ListViewModel']),
+  'domain/model/Item.kt': `package ${P}.domain.model
+
+data class Item(
+    val id: Long,
+    val name: String,
+    val quantity: Int = 1,
+    val checked: Boolean = false,
+)
+`,
+  'domain/repository/ItemRepository.kt': `package ${P}.domain.repository
+
+import ${P}.domain.model.Item
+import kotlinx.coroutines.flow.Flow
+
+interface ItemRepository {
+    fun observeItems(): Flow<List<Item>>
+    suspend fun add(item: Item)
+    suspend fun toggle(id: Long)
+}
+`,
+  'domain/usecase/AddItem.kt': `package ${P}.domain.usecase
+
+import ${P}.domain.model.Item
+import ${P}.domain.repository.ItemRepository
+
+class AddItem(private val repository: ItemRepository) {
+    suspend operator fun invoke(name: String, quantity: Int = 1) {
+        require(name.isNotBlank())
+        repository.add(Item(id = 0, name = name.trim(), quantity = quantity))
+    }
+}
+`,
+  'domain/usecase/ListItems.kt': `package ${P}.domain.usecase
+
+import ${P}.domain.model.Item
+import ${P}.domain.repository.ItemRepository
+import kotlinx.coroutines.flow.Flow
+
+class ListItems(private val repository: ItemRepository) {
+    operator fun invoke(): Flow<List<Item>> = repository.observeItems()
+}
+`,
+  'data/local/ItemDao.kt': `package ${P}.data.local
+
+interface ItemDao {
+    fun all(): List<ItemEntity>
+    fun insert(entity: ItemEntity)
+    fun setChecked(id: Long, checked: Boolean)
+}
+
+data class ItemEntity(val id: Long, val name: String, val quantity: Int, val checked: Boolean)
+`,
+  'data/repository/ItemRepositoryImpl.kt': `package ${P}.data.repository
+
+import ${P}.data.local.ItemDao
+import ${P}.data.local.ItemEntity
+import ${P}.domain.model.Item
+import ${P}.domain.repository.ItemRepository
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+
+class ItemRepositoryImpl(private val dao: ItemDao) : ItemRepository {
+
+    override fun observeItems(): Flow<List<Item>> = flow {
+        emit(dao.all().map { it.toDomain() })
+    }
+
+    override suspend fun add(item: Item) {
+        dao.insert(ItemEntity(item.id, item.name, item.quantity, item.checked))
+    }
+
+    override suspend fun toggle(id: Long) {
+        val current = dao.all().first { it.id == id }
+        dao.setChecked(id, !current.checked)
+    }
+
+    private fun ItemEntity.toDomain() = Item(id, name, quantity, checked)
+}
+`,
+  'presentation/list/ListViewModel.kt': `package ${P}.presentation.list
+
+import ${P}.domain.model.Item
+import ${P}.domain.usecase.AddItem
+import ${P}.domain.usecase.ListItems
+
+data class ListState(val items: List<Item> = emptyList(), val loading: Boolean = true)
+
+class ListViewModel(
+    private val listItems: ListItems,
+    private val addItem: AddItem,
+) : ViewModel() {
+
+    var state: ListState = ListState()
+        private set
+
+    fun onAdd(name: String) {
+        viewModelScope.launch { addItem(name) }
+    }
+
+    fun onRefresh() {
+        viewModelScope.launch {
+            listItems().collect { state = ListState(items = it, loading = false) }
+        }
+    }
+}
+`,
+  'ui/list/ListScreen.kt': `package ${P}.ui.list
+
+import ${P}.presentation.list.ListViewModel
+import ${P}.ui.components.ItemRow
+import ${P}.ui.theme.PantryTheme
+
+@Composable
+fun ListScreen(viewModel: ListViewModel) {
+    PantryTheme {
+        LazyColumn {
+            items(viewModel.state.items) { ItemRow(it) }
+        }
+    }
+}
+`,
+  'ui/components/ItemRow.kt': `package ${P}.ui.components
+
+import ${P}.domain.model.Item
+
+@Composable
+fun ItemRow(item: Item, onToggle: () -> Unit = {}) {
+    Row { Checkbox(item.checked, { onToggle() }); Text(item.name) }
+}
+`,
+  'ui/theme/Theme.kt': `package ${P}.ui.theme
+
+@Composable
+fun PantryTheme(content: @Composable () -> Unit) = MaterialTheme(content = content)
+`,
+  'di/AppModule.kt': `package ${P}.di
+
+import ${P}.data.repository.ItemRepositoryImpl
+import ${P}.domain.repository.ItemRepository
+import ${P}.presentation.list.ListViewModel
+
+val appModule = module {
+    single<ItemRepository> { ItemRepositoryImpl(get()) }
+    viewModel { ListViewModel(get(), get()) }
+}
+`,
 });
 fs.mkdirSync(path.join(dir, '.archdiff'));
 fs.writeFileSync(path.join(dir, '.archdiff/rules.json'), JSON.stringify({ forbid: [
@@ -48,13 +181,169 @@ git('add', '-A'); git('commit', '-qm', 'Liste de courses : base propre');
 
 // --- commit 2: a "barcode scan" feature, written a bit hastily ---
 write({
-  'domain/model/Barcode.kt': kt('domain.model', []),
-  'domain/usecase/ScanItem.kt': kt('domain.usecase', ['domain.model.Barcode', 'domain.repository.ItemRepository', 'data.remote.ProductApi']),
-  'data/remote/ProductApi.kt': kt('data.remote', ['domain.model.Barcode', 'ui.scan.CameraPermission']),
-  'presentation/scan/ScanViewModel.kt': kt('presentation.scan', ['domain.usecase.ScanItem']),
-  'ui/scan/ScanScreen.kt': kt('ui.scan', ['presentation.scan.ScanViewModel', 'ui.theme.PantryTheme']),
-  'ui/scan/CameraPermission.kt': kt('ui.scan', []),
-  'di/AppModule.kt': kt('di', ['data.repository.ItemRepositoryImpl', 'data.remote.ProductApi', 'domain.repository.ItemRepository', 'presentation.list.ListViewModel', 'presentation.scan.ScanViewModel']),
+  'domain/model/Item.kt': `package ${P}.domain.model
+
+data class Item(
+    val id: Long,
+    val name: String,
+    val quantity: Int = 1,
+    val checked: Boolean = false,
+    val barcode: String? = null,
+)
+`,
+  'domain/usecase/ScanItem.kt': `package ${P}.domain.usecase
+
+import ${P}.data.remote.ProductApi
+import ${P}.domain.model.Item
+import ${P}.domain.repository.ItemRepository
+
+class ScanItem(
+    private val repository: ItemRepository,
+    private val api: ProductApi,
+) {
+    suspend operator fun invoke(barcode: String): Item {
+        val product = api.lookup(barcode)
+        val item = Item(id = 0, name = product.name, barcode = barcode)
+        repository.add(item)
+        return item
+    }
+}
+`,
+  'domain/usecase/AddItem.kt': `package ${P}.domain.usecase
+
+import ${P}.domain.model.Item
+import ${P}.domain.repository.ItemRepository
+
+class AddItem(private val repository: ItemRepository) {
+    suspend operator fun invoke(name: String, quantity: Int = 1, barcode: String? = null) {
+        require(name.isNotBlank())
+        require(quantity > 0)
+        repository.add(Item(id = 0, name = name.trim(), quantity = quantity, barcode = barcode))
+    }
+}
+`,
+  'data/remote/ProductApi.kt': `package ${P}.data.remote
+
+import ${P}.ui.scan.CameraPermission
+
+data class Product(val name: String, val brand: String?)
+
+class ProductApi(private val client: HttpClient) {
+    suspend fun lookup(barcode: String): Product {
+        if (!CameraPermission.granted) error("camera")
+        return client.get("https://world.openfoodfacts.org/api/v2/product/$barcode").body()
+    }
+}
+`,
+  'data/repository/ItemRepositoryImpl.kt': `package ${P}.data.repository
+
+import ${P}.data.local.ItemDao
+import ${P}.data.local.ItemEntity
+import ${P}.domain.model.Item
+import ${P}.domain.repository.ItemRepository
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+
+class ItemRepositoryImpl(private val dao: ItemDao) : ItemRepository {
+
+    private val cache = mutableMapOf<Long, Item>()
+
+    override fun observeItems(): Flow<List<Item>> = flow {
+        val items = dao.all().map { it.toDomain() }
+        items.forEach { cache[it.id] = it }
+        emit(items)
+    }
+
+    override suspend fun add(item: Item) {
+        dao.insert(ItemEntity(item.id, item.name, item.quantity, item.checked))
+    }
+
+    override suspend fun toggle(id: Long) {
+        val current = dao.all().first { it.id == id }
+        dao.setChecked(id, !current.checked)
+    }
+
+    private fun ItemEntity.toDomain() = Item(id, name, quantity, checked)
+}
+`,
+  'presentation/list/ListViewModel.kt': `package ${P}.presentation.list
+
+import ${P}.domain.model.Item
+import ${P}.domain.usecase.AddItem
+import ${P}.domain.usecase.ListItems
+
+data class ListState(val items: List<Item> = emptyList(), val loading: Boolean = true, val error: String? = null)
+
+class ListViewModel(
+    private val listItems: ListItems,
+    private val addItem: AddItem,
+) : ViewModel() {
+
+    var state: ListState = ListState()
+        private set
+
+    fun onAdd(name: String, quantity: Int) {
+        viewModelScope.launch {
+            runCatching { addItem(name, quantity) }
+                .onFailure { state = state.copy(error = it.message) }
+        }
+    }
+
+    fun onRefresh() {
+        viewModelScope.launch {
+            listItems().collect { state = ListState(items = it, loading = false) }
+        }
+    }
+
+    fun onErrorShown() {
+        state = state.copy(error = null)
+    }
+}
+`,
+  'presentation/scan/ScanViewModel.kt': `package ${P}.presentation.scan
+
+import ${P}.domain.usecase.ScanItem
+
+class ScanViewModel(private val scanItem: ScanItem) : ViewModel() {
+    var lastScanned: String? = null
+        private set
+
+    fun onBarcode(code: String) {
+        viewModelScope.launch { lastScanned = scanItem(code).name }
+    }
+}
+`,
+  'ui/scan/ScanScreen.kt': `package ${P}.ui.scan
+
+import ${P}.presentation.scan.ScanViewModel
+import ${P}.ui.theme.PantryTheme
+
+@Composable
+fun ScanScreen(viewModel: ScanViewModel) {
+    PantryTheme { CameraPreview(onBarcode = viewModel::onBarcode) }
+}
+`,
+  'ui/scan/CameraPermission.kt': `package ${P}.ui.scan
+
+object CameraPermission {
+    var granted: Boolean = false
+}
+`,
+  'di/AppModule.kt': `package ${P}.di
+
+import ${P}.data.remote.ProductApi
+import ${P}.data.repository.ItemRepositoryImpl
+import ${P}.domain.repository.ItemRepository
+import ${P}.presentation.list.ListViewModel
+import ${P}.presentation.scan.ScanViewModel
+
+val appModule = module {
+    single<ItemRepository> { ItemRepositoryImpl(get()) }
+    single { ProductApi(get()) }
+    viewModel { ListViewModel(get(), get()) }
+    viewModel { ScanViewModel(get()) }
+}
+`,
 });
 git('add', '-A'); git('commit', '-qm', 'Ajout du scan de code-barres');
 
