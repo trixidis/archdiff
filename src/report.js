@@ -24,7 +24,8 @@ function mermaid(d) {
     for (const n of ns) {
       const c = n.review && n.review.counts;
       const counts = c && (c.added || c.modified || c.removed) ? `<br/><small>+${c.added} ~${c.modified} −${c.removed}</small>` : '';
-      m += `    ${mid(n.id)}["${n.id}${counts}"]:::${n.status}\n`;
+      const api = n.api ? (n.api.breaking ? '<br/><b>API ⚠</b>' : '<br/>API +') : '';
+      m += `    ${mid(n.id)}["${n.id}${counts}${api}"]:::${n.status}\n`;
     }
     m += '  end\n';
     m += `  style ${mid('L_' + layer)} fill:#fbfaf7,stroke:#c9c4b8,color:#5d5a53\n`;
@@ -72,6 +73,24 @@ function reportMarkdown(d, { link } = {}) {
       md += `| \`${esc(v.edge.replace('->', ' → '))}\` | ${esc(v.rule)} | ${esc(v.why || '')} | ${files} |\n`;
     }
     md += '\n';
+  }
+
+  const apiMods = Object.values(d.nodes).filter(n => n.api && !n.api.leaf).sort((x, y) => y.api.breaking - x.api.breaking || y.api.transitive.length - x.api.transitive.length);
+  if (apiMods.length) {
+    md += `### API publique\n\n| Module | Changement | Utilisé par | Importent ce qui change |\n|---|---|---|---|\n`;
+    for (const n of apiMods) {
+      const a = n.api, users = Object.keys(a.users);
+      md += `| \`${n.id}\` | ${a.breaking ? `🔴 ${a.breaking} cassant${a.breaking > 1 ? 's' : ''}` : ''}${a.breaking && a.additive ? ', ' : ''}${a.additive ? `🟢 ${a.additive} ajout${a.additive > 1 ? 's' : ''}` : ''} | ${a.dependents.length} module${a.dependents.length > 1 ? 's' : ''}${a.transitive.length > a.dependents.length ? ` (${a.transitive.length} en indirect)` : ''} | ${users.length ? users.slice(0, 6).map(u => `\`${u}\``).join(', ') + (users.length > 6 ? ` et ${users.length - 6} autres` : '') : '—'} |\n`;
+    }
+    md += '\n';
+    for (const n of apiMods.filter(x => x.api.breaking)) {
+      md += `<details><summary>Changements cassants de <code>${n.id}</code></summary>\n\n\`\`\`diff\n`;
+      for (const i of n.review.api.filter(x => x.breaking)) {
+        if (i.signatureBefore) md += `- ${i.signatureBefore}\n`;
+        if (i.signature) md += `+ ${i.signature}\n`;
+      }
+      md += '\`\`\`\n\n</details>\n\n';
+    }
   }
 
   const diagram = mermaid(d);

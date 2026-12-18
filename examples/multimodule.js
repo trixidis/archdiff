@@ -83,6 +83,9 @@ const dom = pkgOf('core:domain');
 write(`core/domain/build.gradle.kts`, buildFile(['core:data', 'core:model', 'core:database']));
 write(`core/domain/src/main/kotlin/${dom.replace(/\./g, '/')}/PromoRules.kt`,
   `package ${dom}\n\nimport ${pkgOf('core:database')}.DatabaseApi\n\nclass PromoRules(private val db: DatabaseApi) {\n    fun isValid(code: String): Boolean = code.length == 8\n}\n`);
+// …and changes a core API that every feature uses.
+write(`core/domain/src/main/kotlin/${dom.replace(/\./g, '/')}/DomainApi.kt`,
+  `package ${dom}\n\nimport ${pkgOf('core:data')}.DataApi\nimport ${pkgOf('core:model')}.ModelApi\n\ninterface DomainApi {\n    fun ping(timeoutMs: Long): Boolean\n    fun promoRules(): PromoRules\n}\n\nclass DefaultDomain(private val data: DataApi, private val model: ModelApi, private val promo: PromoRules) : DomainApi {\n    override fun ping(timeoutMs: Long) = true\n    override fun promoRules() = promo\n}\n`);
 git('add', '-A'); git('commit', '-qm', 'Codes promo au paiement');
 
 const cli = path.join(__dirname, '..', 'bin', 'archdiff.js');

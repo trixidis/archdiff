@@ -86,6 +86,16 @@ Une dépendance déclarée sans aucun import est signalée (peut-être superflue
 
 Pour essayer : `node examples/multimodule.js --serve` (une appli fictive de 30 modules et une branche qui casse deux règles).
 
+## API publique et rayon d'impact
+
+Pour chaque module modifié, archdiff sépare ce que **les autres modules voient** (déclarations `public`/`protected` de classes elles-mêmes publiques, fonctions de haut niveau) de l'**interne** (`private`, `internal`, corps de fonctions).
+
+- **Badge sur la boîte** : `API ⚠` rouge si l'API change de façon **cassante** (suppression, signature modifiée, déclaration qui n'est plus publique), `API +` vert si elle ne fait que **s'enrichir**, `API` gris si aucun module ne dépend de celui-ci (sans risque pour les autres).
+- **Survol** d'une boîte badgée : les modules qui **importent ce qui change** s'allument en rouge, les autres dépendants directs en orange, les indirects en pointillés ; le reste s'efface.
+- **Panneau** : la liste des changements d'API (avant/après), le rayon d'impact (« utilisé par 9 modules, 10 en indirect, 9 importent ce qui change ») et le bouton **Montrer l'impact** qui garde le surlignage et fait apparaître les dépendants même repliés (Échap pour l'enlever).
+- Un module modifié sans changement d'API affiche « API publique inchangée » : tu sais que tu peux passer vite.
+- En-tête : « API cassée : 2 modules ». Le commentaire de PR a une section **API publique** avec le diff des signatures cassantes.
+
 ## Deux vues
 
 **Composants** (par défaut), à la manière de l'outil montré par Uncle Bob : un **cadre par couche** (`domain`, `data`, `ui`…), et dans chaque cadre une **boîte par module qui liste directement son contenu** (classes, fonctions de haut niveau). Le chiffre en haut à gauche d'une boîte est son **niveau de dépendance** : 0 = ne dépend d'aucun autre module, et les fondations sont placées en haut.

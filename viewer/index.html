@@ -242,6 +242,36 @@ body.full-review aside .scroll { max-width: 1100px; margin: 0 auto; width: 100%;
 .zsep { width: 1px; height: 18px; background: var(--line); margin: 0 2px; }
 #stage svg#svg.space, #stage svg#svg.space * { cursor: grab !important; }
 #stage svg#svg.panning, #stage svg#svg.panning * { cursor: grabbing !important; }
+.apipill rect { stroke-width: 1; }
+.apipill.breaking rect { fill: var(--removed-bg); stroke: var(--warn); }
+.apipill.breaking text { fill: var(--warn); }
+.apipill.additive rect { fill: var(--added-bg); stroke: var(--added); }
+.apipill.additive text { fill: var(--added); }
+.apipill.leaf rect { fill: var(--canvas); stroke: var(--ink-3); }
+.apipill.leaf text { fill: var(--ink-3); }
+.apipill text { font-size: 9.5px; font-weight: 800; text-anchor: middle; letter-spacing: .02em; }
+.mtag.api-breaking { background: var(--removed-bg); color: var(--warn); }
+.mtag.api-additive { background: var(--added-bg); color: var(--added); }
+.api-box { border: 1px solid var(--line); border-left: 4px solid var(--added); border-radius: 10px; padding: 10px 12px; margin-top: 14px; font-size: 13px; }
+.api-box.api-breaking { border-left-color: var(--warn); }
+.api-box.api-none { border-left-color: var(--ink-3); color: var(--ink-2); }
+.api-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 2px; }
+.api-items { margin-top: 8px !important; }
+.api-items li { padding: 6px 0 !important; border-top: 1px dashed var(--line); }
+.api-items .code { margin: 4px 0 0; }
+.api-users { margin-top: 8px; }
+.api-users > div { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.dchip { border: 1px solid var(--line); background: var(--canvas); border-radius: 999px; padding: 2px 9px; font-size: 12px; font-family: ui-monospace, Menlo, monospace; color: var(--ink-2); }
+.dchip.use { border-color: var(--warn); color: var(--warn); background: var(--removed-bg); }
+.dchip:hover { border-color: var(--focus); color: var(--focus); }
+svg.blasting .comp:not(.blast-src):not(.blast-use):not(.blast-1):not(.blast-2), svg.blasting .node:not(.blast-src):not(.blast-use):not(.blast-1):not(.blast-2) { opacity: .15; }
+svg.blasting .edge:not(.blast-edge) { opacity: .08; }
+svg.blasting .edge.blast-edge path.vis { stroke: var(--warn); stroke-width: 2.5; }
+.comp.blast-src rect.cb, .node.blast-src rect.box { stroke: var(--focus) !important; stroke-width: 3 !important; }
+.comp.blast-use rect.cb, .node.blast-use rect.box { stroke: var(--warn) !important; stroke-width: 2.5 !important; stroke-dasharray: none !important; }
+.comp.blast-1 rect.cb, .node.blast-1 rect.box { stroke: var(--changed) !important; stroke-width: 2 !important; }
+.comp.blast-2 rect.cb, .node.blast-2 rect.box { stroke: var(--changed) !important; stroke-dasharray: 4 3 !important; }
+svg.blasting .comp.ctx { opacity: 1; }
 .toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: var(--ink); color: var(--panel); padding: 8px 14px; border-radius: 8px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 10; }
 .toast.on { opacity: 1; }
 #err { padding: 24px; color: var(--warn); }
@@ -414,6 +444,7 @@ function render() {
   applyView();
   renderPanel();
   requestAnimationFrame(renderMinimap);
+  if (blastPin) showBlast(blastPin);
 }
 
 function focusSet() {
@@ -493,6 +524,7 @@ function renderNodes() {
     sub.textContent = `${n.files.length} fichier${n.files.length > 1 ? 's' : ''}` + (rc && (rc.added || rc.removed || rc.modified) ? `  ·  +${rc.added} ~${rc.modified} −${rc.removed}` : n.status !== 'unchanged' && n.status !== 'changed' ? `  · ${STATUS_FR[n.status]}` : '');
     const tt = el('title', {}, g); tt.textContent = n.id;
     if (n.status === 'changed') el('circle', { cx: NODE_W - 12, cy: 12, r: 4, fill: 'var(--changed)' }, g);
+    if (n.api) { apiPill(g, NODE_W - 58, 5, apiKind(n)); g.addEventListener('mouseenter', () => showBlast(n.id)); g.addEventListener('mouseleave', () => showBlast(blastPin)); }
     const cnt = openNotes('node', n.id).length + S.notes.filter(x => x.status !== 'resolved' && (x.target.type === 'member' || x.target.type === 'line') && x.target.node === n.id).length;
     if (cnt) { const b = el('g', { class: 'badge', transform: `translate(${NODE_W - 2},${NODE_H - 2})` }, g); el('circle', { r: 10 }, b); const t = el('text', { y: 3.5 }, b); t.textContent = cnt; }
     attachDrag(g, n.id);
@@ -569,7 +601,17 @@ function classLines(c) {
 const trunc = (t, n = 30) => t.length > n ? t.slice(0, n - 1) + '…' : t;
 const statusShort = st => st === 'signature' || st === 'body' ? 'changed' : st;
 
-function drawBox(parent, { id, x, y, w, title, kind, level, lines, status, color, selected, dim, counts, maxLines, onLine, compact }) {
+/** Small "API" pill: red when the public API breaks, green when it only grows. */
+function apiPill(parent, x, y, kind) {
+  const p = el('g', { class: `apipill ${kind}`, transform: `translate(${x},${y})` }, parent);
+  const label = { breaking: 'API ⚠', additive: 'API +', leaf: 'API' }[kind];
+  el('rect', { width: kind === 'breaking' ? 40 : kind === 'leaf' ? 26 : 34, height: 13, rx: 3 }, p);
+  const t = el('text', { x: kind === 'breaking' ? 20 : kind === 'leaf' ? 13 : 17, y: 10 }, p); t.textContent = label;
+  const tip = el('title', {}, p); tip.textContent = { breaking: 'API publique modifiée de façon cassante', additive: 'API publique enrichie (ajouts seulement)', leaf: "API publique modifiée, mais aucun module n'en dépend" }[kind];
+}
+const apiKind = n => n.api ? (n.api.leaf ? 'leaf' : n.api.breaking ? 'breaking' : 'additive') : null;
+
+function drawBox(parent, { id, x, y, w, title, kind, level, lines, status, color, selected, dim, counts, maxLines, onLine, compact, api }) {
   const shown = compact ? [] : lines.slice(0, maxLines);
   const h = compact ? CTX_H : HEAD + Math.max(1, shown.length + (lines.length > maxLines ? 1 : 0)) * LH + PAD;
   const g = el('g', { class: `comp ${status || ''} ${selected ? 'selected' : ''} ${dim ? 'dim' : ''}`, transform: `translate(${x},${y})` }, parent);
@@ -583,6 +625,7 @@ function drawBox(parent, { id, x, y, w, title, kind, level, lines, status, color
     const r = el('tspan', { fill: 'var(--removed)' }, t); r.textContent = counts.removed ? `−${counts.removed}` : '';
   }
   if (kind) { const k = el('text', { x: w / 2, y: 15, class: 'ck' }, g); k.textContent = kind; }
+  if (api) apiPill(g, level !== undefined ? 18 : 6, 4, api);
   const tt = el('text', { x: w / 2, y: kind ? 32 : 27, class: 'ct' }, g); tt.textContent = trunc(title, 26);
   if (!compact) el('line', { x1: 8, x2: w - 8, y1: HEAD - 6, y2: HEAD - 6, class: 'sep', stroke: `color-mix(in srgb, ${color} 50%, var(--line))` }, g);
   shown.forEach((l, i) => {
@@ -672,7 +715,8 @@ function renderComponents() {
   for (const layer of ls) {
     const all = Object.values(D.nodes).filter(n => n.layer === layer && (imp || visibleNode(n)));
     const open = !imp || expandedFrames.has(layer);
-    const ns = (open ? all : all.filter(n => imp.core.has(n.id) || imp.ctx.has(n.id)))
+    const pinned = new Set(blastPin && D.nodes[blastPin].api ? D.nodes[blastPin].api.transitive : []);
+    const ns = (open ? all : all.filter(n => imp.core.has(n.id) || imp.ctx.has(n.id) || pinned.has(n.id)))
       .sort((a, b) => (imp ? (imp.core.has(b.id) - imp.core.has(a.id)) : 0) || lv[a.id] - lv[b.id] || a.id.localeCompare(b.id));
     const hidden = all.length - ns.length;
     const color = layerColor(layer);
@@ -731,9 +775,13 @@ function renderComponents() {
     for (const b of f.boxes) {
       const n = b.n;
       compRects[n.id] = { x: b.pos.x, y: b.pos.y, w: BW, h: b.h, layer: f.layer, ox: f.ox, oy: f.oy, posKey: b.posKey };
-      const { g: bg } = drawBox(gN, { id: n.id, x: b.pos.x, y: b.pos.y, w: BW, title: nodeLabel(n), level: lv[n.id], lines: b.ctx ? [] : b.lines, compact: b.ctx, status: (n.status === 'changed' ? '' : n.status) + (b.ctx ? ' ctx' : ''), color: f.color, selected: selected && selected.type === 'node' && selected.id === n.id, dim: focus && !neighbours.has(n.id), counts: n.review && n.review.counts, maxLines: b.maxLines });
+      const { g: bg } = drawBox(gN, { id: n.id, x: b.pos.x, y: b.pos.y, w: BW, title: nodeLabel(n), level: lv[n.id], lines: b.ctx ? [] : b.lines, compact: b.ctx, api: apiKind(n), status: (n.status === 'changed' ? '' : n.status) + (b.ctx ? ' ctx' : ''), color: f.color, selected: selected && selected.type === 'node' && selected.id === n.id, dim: focus && !neighbours.has(n.id), counts: n.review && n.review.counts, maxLines: b.maxLines });
       const cnt = openNotes('node', n.id).length + S.notes.filter(x => x.status !== 'resolved' && (x.target.type === 'member' || x.target.type === 'line') && x.target.node === n.id).length;
       if (cnt) { const bd = el('g', { class: 'badge', transform: `translate(${BW - 2},${b.h - 2})` }, bg); el('circle', { r: 10 }, bd); const t2 = el('text', { y: 3.5 }, bd); t2.textContent = cnt; }
+      if (n.api) {
+        bg.addEventListener('mouseenter', () => showBlast(n.id));
+        bg.addEventListener('mouseleave', () => showBlast(blastPin));
+      }
       compDraggable(bg, n.id, () => select({ type: 'node', id: n.id }), () => { drill = ['comp', n.id]; drill.layerOrigin = only; goTo(drill); });
     }
   }
@@ -849,7 +897,7 @@ function renderClassView(gN, gL) {
     const counts = rc ? { added: rc.members.filter(m => m.status === 'added').length, modified: rc.members.filter(m => m.status === 'signature' || m.status === 'body').length, removed: rc.members.filter(m => m.status === 'removed').length } : null;
     const { g: bg } = drawBox(gN, {
       id: p.key, x: p.pos.x, y: p.pos.y, w: BW, title: p.c.kind === 'file' ? p.c.name : p.c.name.split('.').pop(), kind: p.c.kind === 'file' ? 'niveau fichier' : p.c.kind,
-      lines: p.lines, status: p.c.status === 'changed' ? '' : p.c.status, color, counts, maxLines: 200,
+      lines: p.lines, status: p.c.status === 'changed' ? '' : p.c.status, color, counts, maxLines: 200, api: rc && rc.api,
       onLine: l => { if (!rc) return; const m = rc.members.find(x => x.name === l.member.name && x.kind === l.member.kind); if (!m || m.status === 'unchanged') return; expanded.add(`${n.id}::${rc.key}::${m.key}`); selected = { type: 'node', id: n.id }; renderPanel(); scrollToClass(rc.key, m.key); },
     });
     compDraggable(bg, p.key, () => { selected = { type: 'node', id: n.id }; renderPanel(); if (rc) scrollToClass(rc.key); }, null);
@@ -863,6 +911,27 @@ function scrollToClass(clsKey, memKey) {
   });
 }
 
+// ---------- blast radius highlight ----------
+let blastPin = null;   // module whose impact stays highlighted (from the panel button)
+function showBlast(id) {
+  const root = $('svg');
+  root.classList.toggle('blasting', !!id);
+  const n = id && D.nodes[id];
+  const direct = new Set(n && n.api ? n.api.dependents : []), trans = new Set(n && n.api ? n.api.transitive : []), users = new Set(n && n.api ? Object.keys(n.api.users) : []);
+  root.querySelectorAll('.comp[data-id], .node[data-id]').forEach(g => {
+    const x = g.dataset.id;
+    g.classList.toggle('blast-src', x === id);
+    g.classList.toggle('blast-use', users.has(x));
+    g.classList.toggle('blast-1', direct.has(x) && !users.has(x));
+    g.classList.toggle('blast-2', trans.has(x) && !direct.has(x));
+  });
+  root.querySelectorAll('.edge').forEach(g => {
+    const d = g.querySelector('.hit'); const t = d && d.querySelector('title');
+    const m = t && t.textContent.match(/^(.+?) → (\S+)/);
+    g.classList.toggle('blast-edge', !!(m && m[2] === id && direct.has(m[1])));
+  });
+}
+
 function renderHeader() {
   const f = D.fromInfo, t = D.toInfo;
   $('range').innerHTML = `<span class="rev"><b>${esc(f.label)}</b><span title="${esc(f.subject)}">${esc(f.subject)}</span></span><span>→</span><span class="rev"><b>${esc(t.label)}</b><span title="${esc(t.subject)}">${esc(t.subject)}</span></span>`;
@@ -873,6 +942,7 @@ function renderHeader() {
     s.nodesRemoved ? `<span class="chip rem">−${s.nodesRemoved} module${s.nodesRemoved > 1 ? 's' : ''}</span>` : '',
     s.edgesAdded ? `<span class="chip add">+${s.edgesAdded} dép.</span>` : '',
     s.edgesRemoved ? `<span class="chip rem">−${s.edgesRemoved} dép.</span>` : '',
+    s.apiBreakingModules ? `<span class="chip warn" title="Modules dont l'API publique change de façon cassante">API cassée : ${s.apiBreakingModules} module${s.apiBreakingModules > 1 ? 's' : ''}</span>` : s.apiModules ? `<span class="chip add" title="Modules dont l'API publique s'enrichit">API enrichie : ${s.apiModules}</span>` : '',
     v ? `<span class="chip warn">${v} problème${v > 1 ? 's' : ''}${s.newViolations ? ` (${s.newViolations} nouveau${s.newViolations > 1 ? 'x' : ''})` : ''}</span>` : '',
     open ? `<span class="chip note">${open} commentaire${open > 1 ? 's' : ''}</span>` : '',
   ].join('');
@@ -994,6 +1064,27 @@ function filesBlock(n) {
   return html;
 }
 
+const plural = (k, w) => `${k} ${w}${k > 1 ? 's' : ''}`;
+function radiusText(n) {
+  const a = n.api, users = Object.keys(a.users).length;
+  if (a.leaf) return `${plural(a.breaking + a.additive, 'changement')} d'API, mais aucun module n'en dépend : sans risque pour les autres`;
+  return `${plural(a.breaking, 'changement')} cassant${a.breaking > 1 ? 's' : ''} · ${plural(a.additive, 'ajout')} · utilisé par ${plural(a.dependents.length, 'module')}${a.transitive.length > a.dependents.length ? ` (${a.transitive.length} en indirect)` : ''}${users ? ` · ${users} import${users > 1 ? 'ent' : 'e'} ce qui change` : ''}`;
+}
+const API_FR = { added: 'ajouté', removed: 'supprimé', changed: 'modifié', published: 'devient public', hidden: "n'est plus public" };
+function apiBlock(n) {
+  if (!n.api) return n.review && n.review.files.length ? '<div class="api-box api-none"><b>API publique inchangée</b> : seuls des détails internes changent, sans effet sur les modules qui l\'utilisent.</div>' : '';
+  const a = n.api, items = n.review.api;
+  const usersHtml = a.dependents.map(d => `<button class="dchip ${a.users[d] ? 'use' : ''}" data-node="${esc(d)}" title="${a.users[d] ? 'importe ' + esc(a.users[d].join(', ')) : 'dépend du module'}">${esc(d)}${a.users[d] ? ' · ' + esc(a.users[d].join(', ')) : ''}</button>`).join('');
+  return `<div class="api-box ${a.leaf ? 'api-none' : a.breaking ? 'api-breaking' : 'api-additive'}">
+    <div class="api-head"><b>${a.leaf ? 'API publique modifiée (module non utilisé)' : a.breaking ? 'API publique : changement cassant' : 'API publique enrichie'}</b>
+      <button class="btn small" id="blastBtn">${blastPin === n.id ? 'Masquer l\'impact' : 'Montrer l\'impact'}</button></div>
+    <div class="muted">${radiusText(n)}</div>
+    <ul class="api-items">${items.map(i => `<li><span class="tag ${i.breaking ? 'violation' : 'added'}">${API_FR[i.change]}</span> <code>${esc(i.what === 'class' ? i.clsName : (i.clsName.endsWith('.kt') ? '' : i.clsName + '.') + i.member)}</code>
+      ${i.signatureBefore && i.signature ? sigDiff(i.signatureBefore, i.signature) : `<div class="code"><div class="${i.signature ? 'add' : 'del'}" data-s="${i.signature ? '+' : '-'}">${esc(i.signature || i.signatureBefore || '')}</div></div>`}</li>`).join('')}</ul>
+    ${a.dependents.length ? `<div class="api-users"><span class="muted">Utilisé par${Object.keys(a.users).length ? ' (en surligné : importe ce qui change)' : ''} :</span><div>${usersHtml}</div></div>` : '<div class="muted">Aucun module ne dépend de celui-ci.</div>'}
+  </div>`;
+}
+
 function reviewBlock(n) {
   const r = n.review;
   if (!r) return '';
@@ -1010,7 +1101,7 @@ function reviewBlock(n) {
     const fileShort = cls.file.split('/').pop();
     html += `<div class="cls" data-cls="${esc(cls.key)}"><div class="cls-head">
       ${cls.status !== 'changed' ? `<span class="tag ${cls.status}">${cls.status === 'added' ? 'nouvelle' : 'supprimée'}</span>` : ''}
-      <span class="kind">${esc(cls.kind === 'file' ? 'niveau fichier' : cls.kind)}</span>
+      <span class="kind">${esc(cls.kind === 'file' ? 'niveau fichier' : cls.kind)}</span>${cls.api ? `<span class="mtag api-${cls.api}">API</span>` : ''}
       <span class="nm">${esc(cls.kind === 'file' ? fileShort : cls.name)}</span>
       <span class="loc" title="${esc(cls.file)}">${esc(fileShort)}${cls.kind === 'file' ? '' : ':' + cls.line}</span></div>
       ${cls.signatureBefore ? `<div class="sigdiff">${sigDiff(cls.signatureBefore, cls.signature)}</div>` : ''}`;
@@ -1018,7 +1109,7 @@ function reviewBlock(n) {
       const id = memberId(n.id, cls, m);
       const open = expanded.has(id);
       const nc = openNotes('member', id).length;
-      html += `<div class="mem ${m.status}" data-mem="${esc(id)}"><span class="chev">${open ? '▾' : '▸'}</span><span class="mtag ${m.status}">${MEM_FR[m.status]}</span><code>${esc(m.signature)}</code>${nc ? `<span class="nb">${nc}</span>` : ''}</div>`;
+      html += `<div class="mem ${m.status}" data-mem="${esc(id)}"><span class="chev">${open ? '▾' : '▸'}</span><span class="mtag ${m.status}">${MEM_FR[m.status]}</span>${m.api ? `<span class="mtag api-${m.api}" title="${m.api === 'breaking' ? 'Change l\'API publique de façon cassante' : 'Ajoute à l\'API publique'}">API</span>` : ''}<code>${esc(m.signature)}</code>${nc ? `<span class="nb">${nc}</span>` : ''}</div>`;
       if (open) {
         html += `<div class="mem-detail">
           ${m.signatureBefore ? sigDiff(m.signatureBefore, m.signature) : ''}
@@ -1063,6 +1154,8 @@ function renderPanel() {
       <p><b>${Object.keys(D.nodes).length} modules</b>, ${Object.values(D.edges).filter(e => e.status !== 'removed').length} dépendances ${isGradle() ? 'entre <b>modules Gradle</b>' : `sous <code>${esc(D.root || '-')}</code>`}.</p>
       <p>Clique un module ou une flèche pour voir le détail et laisser un commentaire. Les commentaires ouverts sont envoyés à l'agent avec « Copier pour l'agent ».</p></div>
       ${D.violations.length ? `<h3>Problèmes</h3><ul>${D.violations.map(v => `<li class="dep" data-edge="${esc(v.edge)}"><span class="tag violation">${v.new ? 'nouveau' : v.rule === 'cycle' ? 'cycle' : 'règle'}</span><span><code>${esc(v.edge.replace('->', ' → '))}</code>${v.why ? `<br><span class="muted">${esc(v.why)}</span>` : ''}</span></li>`).join('')}</ul>` : ''}
+      ${(() => { const mods = Object.values(D.nodes).filter(n => n.api).sort((x, y) => (x.api.leaf - y.api.leaf) || y.api.breaking - x.api.breaking || y.api.transitive.length - x.api.transitive.length);
+        return mods.length ? `<h3>API publique modifiée</h3><ul>${mods.map(n => `<li class="dep" data-node="${esc(n.id)}"><span class="tag ${n.api.leaf ? '' : n.api.breaking ? 'violation' : 'added'}">${n.api.leaf ? 'sans risque' : n.api.breaking ? 'cassant' : 'ajout'}</span><span><code>${esc(n.id)}</code><br><span class="muted">${radiusText(n)}</span></span></li>`).join('')}</ul>` : ''; })()}
       ${(() => { const mods = Object.values(D.nodes).filter(n => n.review && n.review.classes.length); return mods.length ? `<h3>Code modifié</h3><ul>${mods.map(n => { const c = n.review.counts; return `<li class="dep" data-node="${esc(n.id)}"><span class="tag ${n.status}">${STATUS_FR[n.status]}</span><code>${esc(n.id)}</code><span class="muted">+${c.added} ~${c.modified} −${c.removed}</span></li>`; }).join('')}</ul>` : ''; })()}
       ${changedEdges.length ? `<h3>Dépendances modifiées</h3><ul>${changedEdges.map(e => `<li class="dep" data-edge="${esc(e.id)}"><span class="tag ${e.status}">${EDGE_FR[e.status]}</span><code>${esc(e.from)} → ${esc(e.to)}</code></li>`).join('')}</ul>` : '<h3>Dépendances</h3><p class="muted">Aucune dépendance ajoutée ou supprimée.</p>'}`;
   } else if (selected.type === 'node') {
@@ -1070,6 +1163,7 @@ function renderPanel() {
     const out = Object.values(D.edges).filter(e => e.from === n.id), inc = Object.values(D.edges).filter(e => e.to === n.id);
     const depList = (list, key) => list.length ? `<ul>${list.map(e => `<li class="dep" data-edge="${esc(e.id)}">${e.status !== 'unchanged' ? `<span class="tag ${e.status}">${EDGE_FR[e.status]}</span>` : ''}${violationsFor(e.id).length ? '<span class="tag violation">!</span>' : ''}<code>${esc(e[key])}</code><span class="muted">${e.weight || e.weightBefore}</span></li>`).join('')}</ul>` : '<p class="muted">Aucune</p>';
     P.innerHTML = `<h2>${esc(isGradle() ? n.gradlePath : n.id)}</h2><div class="muted">${isGradle() ? `module Gradle${n.buildFile ? ' · <code>' + esc(n.buildFile) + '</code>' : ''} · ${n.files.length} fichier${n.files.length > 1 ? 's' : ''} Kotlin` : D.root ? esc(D.root) + '.' + esc(n.id) : ''} · <span class="tag ${n.status}">${STATUS_FR[n.status]}</span></div>
+      ${apiBlock(n)}
       ${reviewBlock(n)}
       ${n.filesAdded.length && n.status !== 'added' ? `<h3>Fichiers ajoutés</h3><ul>${n.filesAdded.map(f => `<li class="mono">${esc(f.split('/').pop())}</li>`).join('')}</ul>` : ''}
       ${n.filesRemoved.length && n.status !== 'removed' ? `<h3>Fichiers supprimés</h3><ul>${n.filesRemoved.map(f => `<li class="mono">${esc(f.split('/').pop())}</li>`).join('')}</ul>` : ''}
@@ -1090,6 +1184,8 @@ function renderPanel() {
   }
   P.querySelectorAll('[data-edge]').forEach(li => li.addEventListener('click', () => select({ type: 'edge', id: li.dataset.edge }, true)));
   P.querySelectorAll('[data-node]').forEach(li => li.addEventListener('click', () => select({ type: 'node', id: li.dataset.node })));
+  const bb = $('blastBtn');
+  if (bb) bb.addEventListener('click', () => { const id = selected.id; blastPin = blastPin === id ? null : id; render(); requestAnimationFrame(() => fit(true)); });
   P.querySelectorAll('[data-mem]').forEach(row => row.addEventListener('click', () => {
     const id = row.dataset.mem; expanded.has(id) ? expanded.delete(id) : expanded.add(id); renderPanelKeepScroll();
   }));
@@ -1478,6 +1574,7 @@ async function boot() {
     if (document.activeElement.tagName === 'TEXTAREA') return;
     if (ev.key === 'Escape' || ev.key === 'Backspace') {
       if (mode === 'comp' && drill.length && !(ev.key === 'Escape' && selected && drill[0] !== 'comp')) { ev.preventDefault(); goUp(); }
+      else if (blastPin) { blastPin = null; render(); }
       else if (selected) { selected = null; render(); }
     }
   });

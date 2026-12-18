@@ -78,3 +78,24 @@ test('review lists member-level changes inside a modified module', () => {
   assert.match(v.members.find(m => m.name === 'edit').before, /println\(1\)/);
   assert.deepStrictEqual(d.nodes.ui.review.counts, { added: 2, removed: 1, modified: 2 });
 });
+
+test('public API changes: breaking vs additive, internal ignored, blast radius', () => {
+  const repo = repoWith([
+    {
+      'a/Api.kt': 'package com.app.core\n\nclass Api {\n    fun keep() = 1\n    fun change(x: Int) = x\n    internal fun hidden() = 1\n    private fun secret() = 1\n}\n\ninternal class Impl {\n    fun anything() = 1\n}\n',
+      'a/Ui.kt': 'package com.app.ui\n\nimport com.app.core.Api\n\nclass Ui(val api: Api)\n',
+      'a/Shell.kt': 'package com.app.shell\n\nimport com.app.ui.Ui\n\nclass Shell(val ui: Ui)\n',
+    },
+    {
+      'a/Api.kt': 'package com.app.core\n\nclass Api {\n    fun keep() = 2\n    fun change(x: Long) = x\n    fun added() = 1\n    internal fun hidden(y: Int) = y\n    private fun secret2() = 1\n}\n\ninternal class Impl {\n    fun anythingElse() = 1\n}\n',
+    },
+  ]);
+  const opts = { repo, depth: 1, root: 'com.app', by: 'package' };
+  const d = diffGraphs(extractGraph({ ...opts, rev: 'HEAD~1' }), extractGraph({ ...opts, rev: 'HEAD' }), {});
+  const items = d.nodes.core.review.api.map(i => [i.member || i.clsName, i.change, i.breaking]);
+  assert.deepStrictEqual(items, [['change', 'changed', true], ['added', 'added', false]]);
+  assert.deepStrictEqual(d.nodes.core.api.dependents, ['ui']);
+  assert.deepStrictEqual(d.nodes.core.api.transitive, ['shell', 'ui']);
+  assert.deepStrictEqual(d.nodes.core.api.users, { ui: ['Api'] });
+  assert.strictEqual(d.stats.apiBreakingModules, 1);
+});

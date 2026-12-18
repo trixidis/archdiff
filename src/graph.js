@@ -314,6 +314,58 @@ function diffMembers(before, after) {
   return out;
 }
 
+// ---------- public API ----------
+const isApiVis = v => v === 'public' || v === 'protected';
+/** A class is visible from other modules only if it and every enclosing class are public. */
+function classIsApi(decls, c) {
+  if (!c) return false;
+  if (c.kind === 'file') return true;
+  if (!isApiVis(c.visibility)) return false;
+  const parts = c.name.split('.');
+  for (let i = parts.length - 1; i > 0; i--) {
+    const parent = decls.get(parts.slice(0, i).join('.'));
+    if (parent && !isApiVis(parent.visibility)) return false;
+  }
+  return true;
+}
+const memberIsApi = (clsApi, m) => !!(clsApi && m && m.kind !== 'init' && isApiVis(m.visibility));
+/** Name another module would import to use this declaration. */
+const symbolOf = (c, m) => c.kind === 'file' ? (m ? m.name.split('.').pop() : null) : c.name.split('.')[0];
+
+/**
+ * Changes to what other modules can see. breaking: removed, signature changed, or no longer
+ * public. additive: new public declaration, or one that became public. Bodies don't count.
+ */
+function apiChanges(DA, DB, classes) {
+  const items = [];
+  for (const cls of classes) {
+    const ca = DA.get(cls.key), cb = DB.get(cls.key);
+    const apiA = classIsApi(DA, ca), apiB = classIsApi(DB, cb);
+    const where = { cls: cls.key, clsName: cls.kind === 'file' ? cls.file.split('/').pop() : cls.name, file: cls.file };
+    if (cls.kind !== 'file') {
+      if (!ca && apiB) { items.push({ ...where, what: 'class', change: 'added', breaking: false, signature: cb.signature, symbol: symbolOf(cb) }); continue; }
+      if (!cb && apiA) { items.push({ ...where, what: 'class', change: 'removed', breaking: true, signatureBefore: ca.signature, symbol: symbolOf(ca) }); continue; }
+      if (ca && cb && (apiA || apiB) && (ca.signature !== cb.signature || apiA !== apiB)) {
+        items.push({ ...where, what: 'class', change: apiA && apiB ? 'changed' : apiB ? 'published' : 'hidden', breaking: apiA, signature: cb.signature, signatureBefore: ca.signature, symbol: symbolOf(cb) });
+      }
+      if (!ca || !cb) continue; // members of a class added/removed as a whole are covered above
+    }
+    const MA = new Map(keyMembers(ca ? ca.members : [])), MB = new Map(keyMembers(cb ? cb.members : []));
+    for (const m of cls.members) {
+      if (m.status === 'unchanged' || m.status === 'body') { m.api = m.status === 'body' ? null : m.api; continue; }
+      const o = MA.get(m.key), nm = MB.get(m.key);
+      const inA = memberIsApi(apiA, o), inB = memberIsApi(apiB, nm);
+      if (!inA && !inB) continue;
+      const change = !o ? 'added' : !nm ? 'removed' : inA && inB ? 'changed' : inB ? 'published' : 'hidden';
+      const breaking = change === 'removed' || change === 'changed' || change === 'hidden';
+      m.api = breaking ? 'breaking' : 'additive';
+      items.push({ ...where, what: 'member', member: m.name, kind: m.kind, change, breaking, signature: nm ? nm.signature : undefined, signatureBefore: o ? o.signature : undefined, symbol: symbolOf(cb || ca, nm || o) });
+    }
+  }
+  items.sort((x, y) => (y.breaking - x.breaking) || x.clsName.localeCompare(y.clsName));
+  return items;
+}
+
 /** Class- and member-level review of one module between two graphs. */
 function reviewNode(a, b, na, nb) {
   const filesA = na ? na.files : [], filesB = nb ? nb.files : [];
@@ -347,7 +399,12 @@ function reviewNode(a, b, na, nb) {
   }
   const order = { changed: 0, added: 1, removed: 2 };
   classes.sort((x, y) => order[x.status] - order[y.status] || x.name.localeCompare(y.name));
-  return { files, classes, counts };
+  const api = apiChanges(DA, DB, classes);
+  for (const c of classes) {
+    const ci = api.filter(i => i.cls === c.key);
+    if (ci.length) c.api = ci.some(i => i.breaking) ? 'breaking' : 'additive';
+  }
+  return { files, classes, counts, api };
 }
 
 /**
@@ -418,6 +475,33 @@ function diffGraphs(a, b, rules) {
       violations.push({ edge: e.id, rule: 'cycle', why: `${e.from} ⇄ ${e.to}`, new: !(a.edges[e.id] && a.edges[`${e.to}->${e.from}`]) });
     }
   }
+  // Blast radius of public API changes: who depends on the module (directly, transitively),
+  // and which direct dependents import a symbol whose API changed.
+  const rev = {};
+  for (const e of Object.values(b.edges)) (rev[e.to] ||= []).push(e.from);
+  for (const n of Object.values(nodes)) {
+    const items = n.review && n.review.api;
+    if (!items || !items.length) continue;
+    const direct = [...new Set(rev[n.id] || [])].sort();
+    const seen = new Set(direct), queue = [...direct];
+    while (queue.length) for (const x of rev[queue.shift()] || []) if (!seen.has(x) && x !== n.id) { seen.add(x); queue.push(x); }
+    const symbols = new Set(items.map(i => i.symbol).filter(Boolean));
+    const users = {};
+    for (const d of direct) {
+      const refs = [...((a.edges[`${d}->${n.id}`] || {}).refs || []), ...((b.edges[`${d}->${n.id}`] || {}).refs || [])];
+      const used = new Set();
+      for (const r of refs) for (const seg of r.import.split('.')) if (symbols.has(seg)) used.add(seg);
+      if (used.size) users[d] = [...used].sort();
+    }
+    n.api = {
+      breaking: items.filter(i => i.breaking).length,
+      additive: items.filter(i => !i.breaking).length,
+      dependents: direct,
+      transitive: [...seen].sort(),
+      users,
+      leaf: direct.length === 0, // nobody depends on it: its "API" changes put no other module at risk
+    };
+  }
   const count = (obj, s) => Object.values(obj).filter(x => x.status === s).length;
   return {
     from: a.rev, to: b.rev, root: b.root, depth: b.depth, mode: b.mode,
@@ -426,6 +510,8 @@ function diffGraphs(a, b, rules) {
       nodesAdded: count(nodes, 'added'), nodesRemoved: count(nodes, 'removed'), nodesChanged: count(nodes, 'changed'),
       edgesAdded: count(edges, 'added'), edgesRemoved: count(edges, 'removed'),
       newViolations: violations.filter(v => v.new).length,
+      apiModules: Object.values(nodes).filter(n => n.api && !n.api.leaf).length,
+      apiBreakingModules: Object.values(nodes).filter(n => n.api && n.api.breaking && !n.api.leaf).length,
     },
   };
 }
