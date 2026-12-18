@@ -1,0 +1,94 @@
+name: archdiff
+description: Diff d'architecture Kotlin d'une pull request — commentaire avec schéma, page interactive en artefact, blocage optionnel sur violation.
+branding:
+  icon: git-pull-request
+  color: green
+
+inputs:
+  base:
+    description: Révision de base (par défaut, la branche cible de la PR). archdiff part de son merge-base avec la PR.
+    default: ${{ github.event.pull_request.base.sha }}
+  head:
+    description: Révision de la PR.
+    default: ${{ github.event.pull_request.head.sha }}
+  depth:
+    description: Profondeur des modules sous le package racine.
+    default: '2'
+  root:
+    description: Package racine (détecté automatiquement si vide).
+    default: ''
+  comment:
+    description: Poster (et mettre à jour) un commentaire sur la PR.
+    default: 'true'
+  fail-on-violation:
+    description: Faire échouer le job si la PR ajoute une violation de .archdiff/rules.json.
+    default: 'true'
+  github-token:
+    description: Jeton pour commenter la PR.
+    default: ${{ github.token }}
+
+outputs:
+  new-violations:
+    description: Nombre de nouvelles violations.
+    value: ${{ steps.run.outputs.new-violations }}
+
+runs:
+  using: composite
+  steps:
+    - name: Analyse
+      id: run
+      shell: bash
+      env:
+        BASE: ${{ inputs.base }}
+        HEAD: ${{ inputs.head }}
+        DEPTH: ${{ inputs.depth }}
+        ROOT: ${{ inputs.root }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      run: |
+        set -euo pipefail
+        if ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+          echo "::error::Commit de base introuvable. Ajoute 'fetch-depth: 0' à actions/checkout."
+          exit 2
+        fi
+        START=$(git merge-base "$BASE" "$HEAD")
+        OPTS=(--depth "$DEPTH")
+        [ -n "$ROOT" ] && OPTS+=(--root "$ROOT")
+        mkdir -p "$RUNNER_TEMP/archdiff"
+        node "$GITHUB_ACTION_PATH/bin/archdiff.js" export "$START" "$HEAD" "${OPTS[@]}" -o "$RUNNER_TEMP/archdiff/archdiff.html"
+        set +e
+        node "$GITHUB_ACTION_PATH/bin/archdiff.js" report "$START" "$HEAD" "${OPTS[@]}" --link "$RUN_URL#artifacts" --out "$RUNNER_TEMP/archdiff/report.md"
+        CODE=$?
+        set -e
+        [ "$CODE" -gt 1 ] && exit "$CODE"
+        cat "$RUNNER_TEMP/archdiff/report.md" >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Page interactive
+      uses: actions/upload-artifact@v4
+      with:
+        name: archdiff
+        path: ${{ runner.temp }}/archdiff/archdiff.html
+        retention-days: 14
+
+    - name: Commentaire sur la PR
+      if: inputs.comment == 'true' && github.event.pull_request.number
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        PR: ${{ github.event.pull_request.number }}
+        REPO: ${{ github.repository }}
+      run: |
+        set -euo pipefail
+        BODY="$RUNNER_TEMP/archdiff/report.md"
+        ID=$(gh api "repos/$REPO/issues/$PR/comments" --paginate --jq '.[] | select(.body | startswith("<!-- archdiff-report -->")) | .id' | head -n1)
+        if [ -n "$ID" ]; then
+          gh api -X PATCH "repos/$REPO/issues/comments/$ID" -F body=@"$BODY" > /dev/null
+        else
+          gh api "repos/$REPO/issues/$PR/comments" -F body=@"$BODY" > /dev/null
+        fi
+
+    - name: Verdict
+      if: inputs.fail-on-violation == 'true' && steps.run.outputs.new-violations != '0'
+      shell: bash
+      run: |
+        echo "::error::La PR ajoute ${{ steps.run.outputs.new-violations }} violation(s) des règles d'architecture (.archdiff/rules.json)."
+        exit 1

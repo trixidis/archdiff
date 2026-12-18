@@ -6,18 +6,22 @@ const http = require('http');
 const { execFileSync } = require('child_process');
 const { extractGraph, diffGraphs, WORKTREE } = require('../src/graph');
 const { filePatches } = require('../src/patch');
+const { reportMarkdown } = require('../src/report');
 
 const VIEWER = path.join(__dirname, '..', 'viewer', 'index.html');
 
 const HELP = `archdiff — diff Git d'architecture, en diagramme interactif
 
 Usage:
+  archdiff pr     [BASE | numéro]         revue de ta branche (ou de la PR n°) depuis son point de départ
   archdiff serve  [FROM] [TO] [options]   ouvre le diagramme interactif (http://localhost:4747)
   archdiff export [FROM] [TO] -o out.html exporte une page autonome (sans serveur)
   archdiff diff   [FROM] [TO] [--json]    résumé texte (ou JSON) du diff
   archdiff notes  [--all]                 commentaires ouverts, en Markdown (à donner à l'agent)
+  archdiff report [FROM] [TO] [--out f]   rapport Markdown pour un commentaire de PR (avec schéma Mermaid)
 
-FROM / TO : n'importe quelle révision Git. Par défaut FROM=HEAD~1, TO=WORKTREE (fichiers sur disque).
+FROM / TO : n'importe quelle révision Git. Par défaut FROM = point de départ de ta branche
+(merge-base avec origin/main, master ou develop), TO = WORKTREE (fichiers sur disque).
 
 Options:
   --repo DIR      dépôt à analyser (défaut : dossier courant)
@@ -25,6 +29,7 @@ Options:
   --root PKG      package racine (défaut : préfixe commun détecté)
   --tests         inclure les sources de test
   --port N        port du serveur (défaut : 4747)
+  --link URL      (report) lien vers la page interactive ou l'artefact CI
 
 Fichiers dans le dépôt analysé :
   .archdiff/state.json   positions des modules + commentaires (à versionner)
@@ -69,6 +74,24 @@ function checkRev(repo, rev) {
   if (rev === WORKTREE) return;
   try { execFileSync('git', ['-C', repo, 'rev-parse', '--verify', '--quiet', rev + '^{commit}'], { stdio: 'ignore' }); }
   catch { throw new Error(`Révision introuvable : ${rev}`); }
+}
+
+const gitOut = (repo, args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+
+/** The branch a PR would target: origin/HEAD, else the first of origin/main, master, develop. */
+function defaultBranch(repo) {
+  try { return gitOut(repo, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD']); } catch {}
+  for (const b of ['origin/main', 'origin/master', 'origin/develop', 'main', 'master', 'develop']) {
+    try { gitOut(repo, ['rev-parse', '--verify', '--quiet', b + '^{commit}']); return b; } catch {}
+  }
+  return null;
+}
+
+/** Where the branch started: merge-base(base, head), so changes merged into main since don't show up. */
+function branchStart(repo, base, head = 'HEAD') {
+  base = base || defaultBranch(repo);
+  if (!base) return 'HEAD~1';
+  try { return gitOut(repo, ['merge-base', base, head === WORKTREE ? 'HEAD' : head]); } catch { return base; }
 }
 
 function compute(repo, from, to, opt) {
@@ -156,8 +179,8 @@ function main() {
   const { pos, opt } = parseArgs(rest);
   if (!cmd || opt.h || opt.help) { process.stdout.write(HELP); return; }
   const repo = path.resolve(opt.repo || '.');
-  const from = pos[0] || 'HEAD~1';
   const to = pos[1] || WORKTREE;
+  const from = pos[0] || branchStart(repo, null, to);
 
   switch (cmd) {
     case 'diff': {
@@ -167,6 +190,32 @@ function main() {
       break;
     }
     case 'serve': serve(repo, from, to, opt); break;
+    case 'pr': {
+      // archdiff pr            → ta branche courante depuis son point de départ
+      // archdiff pr develop    → idem, contre develop
+      // archdiff pr 123        → la PR n°123 de GitHub, sans changer de branche
+      const arg = pos[0];
+      let head = WORKTREE, base = arg;
+      if (arg && /^\d+$/.test(arg)) {
+        console.log(`Récupération de la PR #${arg}…`);
+        execFileSync('git', ['-C', repo, 'fetch', '--quiet', 'origin', `pull/${arg}/head`], { stdio: 'inherit' });
+        head = gitOut(repo, ['rev-parse', 'FETCH_HEAD']);
+        base = null;
+      }
+      const start = branchStart(repo, base, head);
+      console.log(`Revue de ${head === WORKTREE ? 'ta branche (fichiers locaux compris)' : 'la PR #' + arg} depuis ${start.slice(0, 9)}`);
+      serve(repo, start, head, opt);
+      break;
+    }
+    case 'report': {
+      const d = compute(repo, from, to, opt);
+      const md = reportMarkdown(d, { link: opt.link });
+      if (opt.out) { fs.writeFileSync(opt.out, md); console.log(`Rapport : ${opt.out}`); } else process.stdout.write(md);
+      // Inside GitHub Actions: expose the count as a step output.
+      if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `new-violations=${d.stats.newViolations}\n`);
+      process.exitCode = d.stats.newViolations ? 1 : 0;
+      break;
+    }
     case 'export': {
       const d = compute(repo, from, to, opt);
       const payload = JSON.stringify({ diff: d, state: loadState(repo) }).replace(/</g, '\\u003c');

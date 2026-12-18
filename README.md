@@ -30,6 +30,49 @@ node examples/demo.js --serve   # petite appli Kotlin fictive, deux commits, deu
 
 Options : `--depth N` (finesse des modules, 2 par défaut), `--root com.ma.app`, `--tests`, `--repo DIR`, `--port N`.
 
+## Sur une PR Android
+
+### En local, sans rien installer
+
+```bash
+cd ~/projets/MonAppAndroid
+npx -y github:trixidis/archdiff pr          # ta branche, depuis son point de départ (fichiers non commités compris)
+npx -y github:trixidis/archdiff pr 123      # la PR n°123 d'un collègue, sans changer de branche
+npx -y github:trixidis/archdiff pr develop  # si ta branche part de develop
+```
+
+Le point de départ est le `merge-base` avec la branche cible (`origin/HEAD`, sinon `main`, `master` ou `develop`) : tu ne vois que ce que la PR change, pas ce qui a été mergé dans main entre-temps.
+
+### Dans la CI (GitHub Actions)
+
+Copie [`examples/github-workflow.yml`](examples/github-workflow.yml) dans `.github/workflows/archdiff.yml` :
+
+```yaml
+on:
+  pull_request:
+    paths: ['**/*.kt', '.archdiff/**']
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  archdiff:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: trixidis/archdiff@main
+```
+
+À chaque push sur la PR :
+
+- **un commentaire** (toujours le même, mis à jour) avec le verdict, les nouvelles violations et les fichiers qui les causent, un **schéma Mermaid** des modules touchés (GitHub l'affiche directement), et la revue classe par classe repliée par module ;
+- **la page interactive** (vue Composants, revue, diff) en artefact `archdiff` du run : télécharge, dézippe, ouvre ;
+- **le job échoue** si la PR ajoute une violation de `.archdiff/rules.json` (désactivable avec `fail-on-violation: 'false'`). Mets ce job en « required » dans la protection de branche pour bloquer le merge.
+
+Rien ne sort de GitHub : pas de service externe, le code reste dans le runner.
+
+`archdiff report FROM TO` produit le même Markdown en local.
+
 ## Deux vues
 
 **Composants** (par défaut), à la manière de l'outil montré par Uncle Bob : un **cadre par couche** (`domain`, `data`, `ui`…), et dans chaque cadre une **boîte par module qui liste directement son contenu** (classes, fonctions de haut niveau). Le chiffre en haut à gauche d'une boîte est son **niveau de dépendance** : 0 = ne dépend d'aucun autre module, et les fondations sont placées en haut.
