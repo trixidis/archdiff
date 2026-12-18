@@ -29,6 +29,7 @@ Options:
   --root PKG      package racine (défaut : préfixe commun détecté)
   --tests         inclure les sources de test
   --port N        port du serveur (défaut : 4747)
+  --no-open       ne pas ouvrir le navigateur automatiquement
   --link URL      (report) lien vers la page interactive ou l'artefact CI
 
 Fichiers dans le dépôt analysé :
@@ -40,7 +41,7 @@ function parseArgs(argv) {
   const pos = [], opt = {};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === '--json' || a === '--tests' || a === '--all' || a === '-h' || a === '--help') opt[a.replace(/^-+/, '')] = true;
+    if (a === '--json' || a === '--tests' || a === '--all' || a === '--no-open' || a === '-h' || a === '--help') opt[a.replace(/^-+/, '')] = true;
     else if (a.startsWith('--') || a === '-o') opt[a.replace(/^-+/, '')] = argv[++i];
     else pos.push(a);
   }
@@ -171,6 +172,12 @@ function serve(repo, from, to, opt) {
   server.listen(port, '127.0.0.1', () => {
     console.log(`archdiff : http://localhost:${port}   (${from} → ${to})`);
     console.log('Positions et commentaires enregistrés dans .archdiff/state.json');
+    console.log('Ctrl+C pour arrêter.');
+    if (!opt['no-open'] && !process.env.CI) {
+      const url = `http://localhost:${port}`;
+      const [cmd, args] = process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : ['xdg-open', [url]];
+      try { require('child_process').spawn(cmd, args, { stdio: 'ignore', detached: true }).on('error', () => {}).unref(); } catch {}
+    }
   });
 }
 
