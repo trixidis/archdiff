@@ -5,6 +5,7 @@ const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { cycleViolations } = require('./cycles');
 const { parseKotlin } = require('./kotlin');
 const { readGradleProject } = require('./gradle');
 
@@ -16,16 +17,18 @@ function git(repo, args) {
 
 function listAllFiles(repo, rev) {
   if (rev === WORKTREE) {
-    const out = git(repo, ['ls-files', '--cached', '--others', '--exclude-standard']);
-    return out.split('\n').filter(f => f && fs.existsSync(path.join(repo, f)));
+    // -z: git quotes non-ASCII paths otherwise.
+    const out = git(repo, ['ls-files', '-z', '--cached', '--others', '--exclude-standard']);
+    return out.split('\0').filter(f => f && fs.existsSync(path.join(repo, f)));
   }
-  return git(repo, ['ls-tree', '-r', '--name-only', rev]).split('\n').filter(Boolean);
+  return git(repo, ['ls-tree', '-r', '-z', '--name-only', rev]).split('\0').filter(Boolean);
 }
 
 function readFiles(repo, rev, files) {
   if (rev === WORKTREE) return files.map(f => [f, fs.readFileSync(path.join(repo, f), 'utf8')]);
   // One `git cat-file --batch` call instead of one process per file.
-  const input = files.map(f => `${rev}:${f}`).join('\n') + '\n';
+  // `./` keeps paths relative to --repo when it is a subdirectory.
+  const input = files.map(f => `${rev}:./${f}`).join('\n') + '\n';
   const buf = execFileSync('git', ['-C', repo, 'cat-file', '--batch'], { input, maxBuffer: 512 * 1024 * 1024 });
   const result = [];
   let pos = 0;
@@ -42,8 +45,17 @@ function readFiles(repo, rev, files) {
   return result;
 }
 
-const PKG_RE = /^\s*package\s+([\w.]+)/m;
-const IMPORT_RE = /^\s*import\s+([\w.]+)(\.\*)?(?:\s+as\s+\w+)?\s*$/gm;
+const isKotlin = f => f.endsWith('.kt');
+/** Every Kotlin source of a revision, tests included, as [path, text] pairs. */
+const readKotlin = (repo, rev) => readFiles(repo, rev, listAllFiles(repo, rev).filter(isKotlin));
+
+// A name segment is an identifier or a backticked one; [ \t] (not \s) keeps matches on one line.
+const SEG = '(?:\\w+|`[^`\\n]+`)';
+const NAME = `${SEG}(?:\\.${SEG})*`;
+const PKG_RE = new RegExp(`^[ \\t]*package[ \\t]+(${NAME})`, 'm');
+// Tolerates `;`, a trailing // or /* */ comment, and CRLF.
+const IMPORT_RE = new RegExp(`^[ \\t]*import[ \\t]+(${NAME})(\\.\\*)?(?:[ \\t]+as[ \\t]+${SEG})?[ \\t]*;?[ \\t]*(?:\\/\\/.*|\\/\\*.*?\\*\\/[ \\t]*)?\\r?$`, 'gm');
+const unquote = s => s.replace(/`/g, '');
 
 function isTestPath(f) {
   // Any source set whose name contains "test" (test, androidTest, testDemo, testFixtures…), and benchmarks.
@@ -102,18 +114,18 @@ function commonPrefix(pkgs) {
 function extractGraph(opts) {
   const { repo, rev, depth = 2, includeTests = false } = opts;
   const allFiles = listAllFiles(repo, rev);
-  let files = allFiles.filter(f => f.endsWith('.kt') && !f.endsWith('.gradle.kts'));
-  if (!includeTests) files = files.filter(f => !isTestPath(f));
+  // `kotlin` avoids reading the revision twice when the caller already did.
+  const kotlin = (opts.kotlin || readKotlin(repo, rev)).filter(([f]) => includeTests || !isTestPath(f));
   const parsed = [];
-  for (const [file, src] of readFiles(repo, rev, files)) {
+  for (const [file, src] of kotlin) {
     const pm = src.match(PKG_RE);
     if (!pm) continue;
     const imports = [];
     let m;
     IMPORT_RE.lastIndex = 0;
-    while ((m = IMPORT_RE.exec(src))) imports.push({ name: m[1], wildcard: !!m[2] });
+    while ((m = IMPORT_RE.exec(src))) imports.push({ name: unquote(m[1]), wildcard: !!m[2] });
     const loc = src.split('\n').length;
-    parsed.push({ file, pkg: pm[1], imports, loc, src });
+    parsed.push({ file, pkg: unquote(pm[1]), imports, loc, src });
   }
   if (opts.by !== 'package') {
     const readOne = f => { const r = readFiles(repo, rev, [f]); return r.length ? r[0][1] : null; };
@@ -156,7 +168,7 @@ function extractGraph(opts) {
     n.files.push(p.file);
     n.loc += p.loc;
     sources[p.file] = p.src;
-    (n.hashes ||= {})[p.file] = crypto.createHash('sha1').update(p.src).digest('hex').slice(0, 12);
+    (n.hashes ||= {})[p.file] = hash(p.src);
     const ss = sourceSetOf(p.file);
     if (!n.sourceSets.includes(ss)) n.sourceSets.push(ss);
     for (const imp of p.imports) {
@@ -175,7 +187,8 @@ function extractGraph(opts) {
   return graph;
 }
 
-const hash = t => crypto.createHash('sha1').update(t).digest('hex').slice(0, 12);
+// CRLF-normalised, so a Windows checkout does not look like an edit.
+const hash = t => crypto.createHash('sha1').update(t.replace(/\r\n/g, '\n')).digest('hex').slice(0, 12);
 const TYPEALIAS_RE = /^\s*(?:(?:public|internal|private)\s+)?typealias\s+(\w+)/gm;
 
 /**
@@ -469,13 +482,8 @@ function diffGraphs(a, b, rules) {
       if (base.configs) edges[id].configs = base.configs;
     }
   }
-  // Cycles between two nodes are worth flagging on their own.
   const violations = checkRules(b, rules).map(v => ({ ...v, new: !checkRules(a, rules).some(o => o.edge === v.edge) }));
-  for (const e of Object.values(b.edges)) {
-    if (e.from < e.to && b.edges[`${e.to}->${e.from}`]) {
-      violations.push({ edge: e.id, rule: 'cycle', why: `${e.from} ⇄ ${e.to}`, new: !(a.edges[e.id] && a.edges[`${e.to}->${e.from}`]) });
-    }
-  }
+  violations.push(...cycleViolations(a, b));
   // Blast radius of public API changes: who depends on the module (directly, transitively),
   // and which direct dependents import a symbol whose API changed.
   const rev = {};
@@ -509,6 +517,7 @@ function diffGraphs(a, b, rules) {
     nodes, edges, violations,
     stats: {
       nodesAdded: count(nodes, 'added'), nodesRemoved: count(nodes, 'removed'), nodesChanged: count(nodes, 'changed'),
+      filesModified: Object.values(nodes).reduce((n, x) => n + x.filesModified.length, 0),
       edgesAdded: count(edges, 'added'), edgesRemoved: count(edges, 'removed'),
       newViolations: violations.filter(v => v.new).length,
       apiModules: Object.values(nodes).filter(n => n.api && !n.api.leaf).length,
@@ -517,4 +526,4 @@ function diffGraphs(a, b, rules) {
   };
 }
 
-module.exports = { extractGraph, diffGraphs, checkRules, WORKTREE };
+module.exports = { readKotlin, isTestPath, globToRe, extractGraph, diffGraphs, checkRules, WORKTREE };

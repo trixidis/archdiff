@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Builds a small fictional Kotlin app ("Pantry", a grocery list) in a throwaway Git repo,
-// with two commits: a clean layered base, then a feature that adds a layer violation.
+// with two commits: a clean layered base, then the kind of pull request an agent writes: a feature
+// that breaks two layers, a rename, a reformat, a move... and a few lines that deserve attention.
 // Usage: node examples/demo.js [--serve]   (default: exports demo.html)
 'use strict';
 const fs = require('fs');
@@ -12,7 +13,9 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archdiff-demo-'));
 const git = (...a) => execFileSync('git', ['-C', dir, ...a], { stdio: 'ignore' });
 const write = (files) => {
   for (const [f, src] of Object.entries(files)) {
-    const p = path.join(dir, 'app/src/main/kotlin', f);
+    // Paths starting with / are relative to the repository, the others to the main sources.
+    const p = f[0] === '/' ? path.join(dir, f) : path.join(dir, 'app/src/main/kotlin', f);
+    if (src === null) { fs.rmSync(p); continue; }
     fs.mkdirSync(path.dirname(p), { recursive: true });
     fs.writeFileSync(p, src);
   }
@@ -170,6 +173,59 @@ val appModule = module {
     viewModel { ListViewModel(get(), get()) }
 }
 `,
+});
+const screens = ['Home', 'Settings', 'About', 'Recipes', 'Stores'];
+const total = guard => `package ${P}.domain.usecase
+
+import ${P}.domain.model.Item
+
+class ComputeTotal(private val priceOf: (Item) -> Int) {
+    operator fun invoke(items: List<Item>, discount: Int): Int {
+${guard}        val total = items.sumOf { priceOf(it) * it.quantity }
+        return total - total * discount / 100
+    }
+}
+`;
+const totalTest = more => `package ${P}.domain.usecase
+
+class ComputeTotalTest {
+    private val total = ComputeTotal { 100 }
+
+    @Test
+    fun applies_discount() {
+        assertEquals(90, total(listOf(Item(1, "Lait")), discount = 10))
+    }
+${more}}
+`;
+const sync = body => `package ${P}.data.sync
+
+import ${P}.domain.repository.ItemRepository
+
+class SyncEngine(private val items: ItemRepository) {
+    suspend fun sync(maxRetries: Int = 3) {
+        repeat(maxRetries) { attempt ->
+${body}            delay(1000L * attempt)
+        }
+    }
+}
+`;
+const cache = pkg => `package ${P}.${pkg}
+
+class PriceCache {
+    private val entries = LinkedHashMap<String, Int>()
+    fun get(id: String): Int? = entries[id]
+    fun put(id: String, price: Int) { entries[id] = price }
+}
+`;
+write({
+  ...Object.fromEntries(screens.map(n => [`ui/screens/${n}Screen.kt`, `package ${P}.ui.screens\n\nimport ${P}.ui.theme.PantryTheme\n\n@Composable\nfun ${n}Screen() {\n    PantryTheme { Text("${n}") }\n}\n`])),
+  'domain/usecase/ComputeTotal.kt': total('        require(discount in 0..100) { "remise invalide" }\n'),
+  '/app/src/test/kotlin/domain/ComputeTotalTest.kt': totalTest('\n    @Test\n    fun rejects_invalid_discount() {\n        assertFailsWith<IllegalArgumentException> { total(emptyList(), discount = 120) }\n    }\n'),
+  'data/sync/SyncEngine.kt': sync('            if (items.push()) return\n'),
+  'data/local/PriceCache.kt': cache('data.local'),
+  'ui/format/PriceFormatter.kt': `package ${P}.ui.format\n\nclass PriceFormatter {\n    fun format(cents: Int): String = "\${cents / 100} €"\n}\n`,
+  '/app/build.gradle.kts': 'dependencies {\n    implementation(project(":core"))\n}\n',
+  '/README.md': '# Pantry\n',
 });
 fs.mkdirSync(path.join(dir, '.archdiff'));
 fs.writeFileSync(path.join(dir, '.archdiff/rules.json'), JSON.stringify({ forbid: [
@@ -345,10 +401,27 @@ val appModule = module {
 }
 `,
 });
+// Looks like clean-up, is not: a guard and its test are gone, an exception is swallowed.
+// The rest is noise: a rename across the UI, a move, a reformat.
+write({
+  'domain/usecase/ComputeTotal.kt': total(''),
+  '/app/src/test/kotlin/domain/ComputeTotalTest.kt': totalTest(''),
+  'data/sync/SyncEngine.kt': sync('            try {\n                if (items.push()) return\n            } catch (e: Exception) {\n            }\n'),
+  'data/local/PriceCache.kt': null,
+  'data/cache/PriceCache.kt': cache('data.cache'),
+  'ui/format/PriceFormatter.kt': `package ${P}.ui.format\n\n/** Affiche un prix en euros. */\nclass PriceFormatter {\n\n    fun format(\n        cents: Int,\n    ): String = "\${cents / 100} €"\n}\n`,
+  '/app/build.gradle.kts': 'dependencies {\n    implementation(project(":core"))\n    implementation("com.example.barcode:scanner:2.1.0")\n}\n',
+  '/README.md': '# Pantry\n\nScanne un code-barres pour ajouter un produit.\n',
+});
+for (const f of fs.readdirSync(path.join(dir, 'app/src/main/kotlin/ui'), { recursive: true })) {
+  const p = path.join(dir, 'app/src/main/kotlin/ui', f);
+  if (f.endsWith('.kt')) fs.writeFileSync(p, fs.readFileSync(p, 'utf8').replaceAll('PantryTheme', 'AppTheme'));
+}
 git('add', '-A'); git('commit', '-qm', 'Ajout du scan de code-barres');
 
 const cli = path.join(__dirname, '..', 'bin', 'archdiff.js');
 const serve = process.argv.includes('--serve');
 const args = serve ? ['serve', 'HEAD~1', 'HEAD', '--repo', dir] : ['export', 'HEAD~1', 'HEAD', '--repo', dir, '-o', path.resolve('demo.html')];
 console.log(`Dépôt de démo : ${dir}`);
-execFileSync(process.execPath, [cli, ...args], { stdio: 'inherit' });
+// The CLI already printed its own error, if any.
+try { execFileSync(process.execPath, [cli, ...args, ...process.argv.slice(2).filter(a => a !== '--serve')], { stdio: 'inherit' }); } catch (e) { process.exitCode = e.status || 1; }

@@ -65,6 +65,9 @@ function reportMarkdown(d, { link } = {}) {
   md += `| +${s.nodesAdded} −${s.nodesRemoved} ~${s.nodesChanged} | +${s.edgesAdded} −${s.edgesRemoved} | ${changedMods.length} module${changedMods.length > 1 ? 's' : ''}, +${linesA} −${linesR} lignes |\n\n`;
   if (link) md += `👉 **[Ouvrir la vue interactive](${link})** (diagramme, revue par classe, diff)\n\n`;
 
+  if (d.rulesChange === 'modified' || d.rulesChange === 'removed') md += "**Cette PR modifie les règles d'archdiff** (`.archdiff/rules.json`). Celles de la base ont été appliquées.\n\n";
+  if (d.triage) md += triageMarkdown(d) + '\n';
+
   if (newV.length) {
     md += `### Nouvelles violations\n\n| Dépendance | Règle | Pourquoi | Vient de |\n|---|---|---|---|\n`;
     for (const v of newV) {
@@ -135,4 +138,55 @@ function reportMarkdown(d, { link } = {}) {
   return md;
 }
 
-module.exports = { reportMarkdown, mermaid, MARKER };
+// ---------- triage ----------
+const TITLES = { read: 'À lire', skim: 'À survoler', mechanical: 'Mécanique' };
+const plain = s => s.replace(/`/g, '');
+const lineCount = f => (f.binary ? 'binaire' : `+${f.added} −${f.removed}`);
+
+function headline(t) {
+  const s = t.summary;
+  if (!s.total.files) return 'Aucun fichier modifié.';
+  const pct = s.total.lines ? Math.round(100 * s.read.lines / s.total.lines) : 0;
+  return `${s.read.lines} lignes à lire sur ${s.total.lines} (${pct} %)`;
+}
+
+/** Mechanical files, grouped by what proves them harmless. */
+function mechanicalGroups(files) {
+  const m = new Map();
+  for (const f of files) { if (!m.has(f.group)) m.set(f.group, []); m.get(f.group).push(f); }
+  return [...m];
+}
+
+function triageText(d) {
+  const t = d.triage, by = l => t.files.filter(f => f.level === l);
+  let out = `${d.repoName}  ${d.fromInfo.label} → ${d.toInfo.label}\n${headline(t)}\n`;
+  for (const l of ['read', 'skim']) {
+    const fs = by(l);
+    if (!fs.length) continue;
+    out += `\n${TITLES[l].toUpperCase()} (${fs.length})\n`;
+    for (const f of fs) {
+      out += `  ${f.path}  ${lineCount(f)}\n`;
+      for (const r of f.reasons) out += `      ${r.level === 'strong' ? '!' : '·'} ${plain(r.text)}\n`;
+    }
+  }
+  const mech = by('mechanical');
+  if (mech.length) {
+    out += `\nMÉCANIQUE (${mech.length})\n`;
+    for (const [g, fs] of mechanicalGroups(mech)) out += `  ${plain(g)} : ${fs.length}\n`;
+  }
+  return out;
+}
+
+const cell = s => s.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+
+function triageMarkdown(d) {
+  const t = d.triage, s = t.summary, by = l => t.files.filter(f => f.level === l);
+  let md = `### ${s.read.files} à lire · ${s.skim.files} à survoler · ${s.mechanical.files} mécaniques\n\n${headline(t)}\n`;
+  const table = fs => `\n| Fichier | Lignes | Pourquoi |\n|---|---|---|\n${fs.map(f => `| \`${cell(f.path)}\` | ${lineCount(f)} | ${f.reasons.map(r => cell(r.text)).join('<br>')} |`).join('\n')}\n`;
+  if (s.read.files) md += table(by('read'));
+  if (s.skim.files) md += `\n<details><summary>À survoler (${s.skim.files})</summary>\n${table(by('skim'))}\n</details>\n`;
+  if (s.mechanical.files) md += `\n<details><summary>Mécanique (${s.mechanical.files})</summary>\n\n${mechanicalGroups(by('mechanical')).map(([g, fs]) => `- ${g} (${fs.length})\n${fs.map(f => `  - \`${f.path}\``).join('\n')}`).join('\n')}\n\n</details>\n`;
+  return md;
+}
+
+module.exports = { triageText, triageMarkdown, reportMarkdown, mermaid, MARKER };

@@ -99,3 +99,64 @@ test('public API changes: breaking vs additive, internal ignored, blast radius',
   assert.deepStrictEqual(d.nodes.core.api.users, { ui: ['Api'] });
   assert.strictEqual(d.stats.apiBreakingModules, 1);
 });
+
+const opts1 = { depth: 1, root: 'com.app' };
+const diffRevs = (repo, a, b) => diffGraphs(extractGraph({ repo, ...opts1, rev: a }), extractGraph({ repo, ...opts1, rev: b }), {});
+
+test('body-only edit marks the module changed without edge changes', () => {
+  const repo = repoWith([
+    { 'a/A.kt': K('com.app.a', 'com.app.b.B'), 'a/B.kt': K('com.app.b'), 'a/C.kt': K('com.app.c') },
+    { 'a/A.kt': K('com.app.a', 'com.app.b.B') + '// edit\n' },
+  ]);
+  const d = diffRevs(repo, 'HEAD~1', 'HEAD');
+  assert.strictEqual(d.nodes.a.status, 'changed');
+  assert.deepStrictEqual(d.nodes.a.filesModified, ['a/A.kt']);
+  assert.strictEqual(d.nodes.b.status, 'unchanged');
+  assert.deepStrictEqual(d.nodes.b.filesModified, []);
+  assert.strictEqual(d.stats.filesModified, 1);
+  assert.ok(!('hashes' in d.nodes.a));
+  assert.ok(Object.values(d.edges).every(e => e.status === 'unchanged'));
+});
+
+test('uncommitted body edit is seen with WORKTREE as target', () => {
+  const repo = repoWith([{ 'a/A.kt': K('com.app.a'), 'a/B.kt': K('com.app.b') }]);
+  fs.writeFileSync(path.join(repo, 'a/A.kt'), K('com.app.a') + '// wip\n');
+  const d = diffRevs(repo, 'HEAD', 'WORKTREE');
+  assert.strictEqual(d.nodes.a.status, 'changed');
+  assert.deepStrictEqual(d.nodes.a.filesModified, ['a/A.kt']);
+  assert.strictEqual(d.nodes.b.status, 'unchanged');
+});
+
+test('CRLF checkout does not count as a modification', () => {
+  const repo = repoWith([{ 'a/A.kt': K('com.app.a') }]);
+  fs.writeFileSync(path.join(repo, 'a/A.kt'), K('com.app.a').replace(/\n/g, '\r\n'));
+  assert.strictEqual(diffRevs(repo, 'HEAD', 'WORKTREE').nodes.a.status, 'unchanged');
+});
+
+test('non-ASCII file names are kept', () => {
+  const repo = repoWith([{ 'a/Été.kt': K('com.app.a') }]);
+  assert.deepStrictEqual(extractGraph({ repo, ...opts1, rev: 'HEAD' }).nodes.a.files, ['a/Été.kt']);
+  assert.deepStrictEqual(extractGraph({ repo, ...opts1, rev: 'WORKTREE' }).nodes.a.files, ['a/Été.kt']);
+});
+
+test('import variants: comments, semicolon, backticks, wildcard, alias', () => {
+  const src = [
+    'package com.app.`in`', '',
+    'import com.app.ui.U // tmp',
+    'import com.app.dom.D /* tmp */',
+    'import com.app.s.S;',
+    'import com.app.`in`.X',
+    'import com.app.w.*',
+    'import com.app.al.Z as ZZ',
+    'import com.app.nl.N', '',
+  ].join('\n');
+  const repo = repoWith([{
+    'a/S.kt': src,
+    'a/U.kt': K('com.app.ui'), 'a/D.kt': K('com.app.dom'), 'a/Sc.kt': K('com.app.s'),
+    'a/W.kt': K('com.app.w'), 'a/Z.kt': K('com.app.al'), 'a/N.kt': K('com.app.nl'),
+  }]);
+  const g = extractGraph({ repo, ...opts1, rev: 'HEAD' });
+  assert.ok(g.nodes.in);
+  assert.deepStrictEqual(Object.keys(g.edges).filter(k => k.startsWith('in->')).sort(),
+    ['in->al', 'in->dom', 'in->nl', 'in->s', 'in->ui', 'in->w']);
+});

@@ -1,8 +1,11 @@
 # archdiff
 
-Un diff Git, mais pour l'architecture. Tu choisis deux commits, archdiff te montre les **modules** (packages Kotlin) et les **dépendances** entre eux, avec ce qui a changé en couleur. Tu peux déplacer les modules, cliquer sur une flèche pour voir d'où elle vient, et **laisser un commentaire** sur ce qui ne te va pas. Les commentaires partent ensuite à l'agent, qui corrige. Le diff suivant te dit si c'est réglé.
+Les agents écrivent plus de code qu'on ne peut en relire ligne par ligne. archdiff répond à deux questions sur une PR Kotlin :
 
-L'idée : quand l'IA écrit le code, ce qu'on relit, c'est l'architecture, pas les lignes.
+1. **Que faut-il lire ?** Chaque fichier modifié est classé *à lire*, *à survoler* ou *mécanique*, avec les raisons.
+2. **Qu'est-ce qui change dans l'architecture ?** Un diagramme des modules (Gradle ou packages) et de leurs dépendances, avant et après.
+
+Tu commentes une ligne, un fichier, une méthode, un module ou une flèche ; les commentaires partent à l'agent, qui corrige. Au passage suivant, seuls les fichiers qui ont changé depuis ta lecture redeviennent « non lus ».
 
 ## Démarrer
 
@@ -18,17 +21,71 @@ archdiff serve origin/main HEAD        # ouvre http://localhost:4747
 Pour voir à quoi ça ressemble sans projet sous la main :
 
 ```bash
-node examples/demo.js --serve   # petite appli Kotlin fictive, deux commits, deux violations
+node examples/demo.js --serve   # une PR d'agent fictive : 24 fichiers, 10 à lire, quelques pièges
 ```
 
 | Commande | Ce qu'elle fait |
 |---|---|
-| `archdiff serve [FROM] [TO]` | Diagramme interactif. Par défaut `HEAD~1` → fichiers locaux non commités. |
+| `archdiff pr [BASE \| numéro]` | La review de ta branche, ou d'une PR GitHub avec ses commentaires. |
+| `archdiff serve [FROM] [TO]` | La review entre deux révisions. Par défaut, du point de départ de ta branche aux fichiers locaux non commités. |
+| `archdiff triage [FROM] [TO]` | Le tri en texte. `--md` pour un commentaire de PR, `--json` pour un script. |
 | `archdiff diff [FROM] [TO]` | Résumé texte. Code de sortie 1 s'il y a une **nouvelle** violation : utilisable en CI. |
-| `archdiff export FROM TO -o diff.html` | Page autonome, sans serveur (à joindre à une PR par exemple). |
-| `archdiff notes` | Les commentaires ouverts, en Markdown, prêts pour l'agent. |
+| `archdiff export FROM TO -o diff.html` | Page autonome, sans serveur (à joindre à une PR par exemple). Contient le code des fichiers modifiés, sauf avec `--no-code`. |
+| `archdiff notes [FROM] [TO]` | Les commentaires ouverts, en Markdown, avec les fichiers en cause, prêts pour l'agent. |
 
-Options : `--by gradle|package`, `--depth N` (finesse des modules en découpage par package, 2 par défaut), `--root com.ma.app`, `--tests`, `--repo DIR`, `--port N`, `--no-open`.
+Options : `--by gradle|package`, `--depth N` (finesse des modules en découpage par package, 2 par défaut), `--root com.ma.app`, `--tests`, `--repo DIR`, `--port N`, `--no-open`, `--direct`.
+
+La comparaison part toujours de l'**ancêtre commun** de `FROM` et `TO` : ce qui a avancé sur `main` entre-temps n'apparaît pas. `--direct` compare les deux révisions telles quelles. `--pr 42` remplace `FROM` et `TO` dans toutes les commandes.
+
+## Le tri
+
+| Niveau | Ce que ça veut dire |
+|---|---|
+| **À lire** | Au moins une raison forte, ou deux raisons faibles. |
+| **À survoler** | Rien d'inquiétant trouvé, mais le comportement peut changer. |
+| **Mécanique** | **Démontré** sans effet sur le comportement, ou documentation. |
+
+Un fichier n'est jamais « mécanique » par défaut. Il faut une preuve : même code aux espaces et commentaires près, déplacement, ou renommage cohérent dans tout le diff. Remplacer `allow()` par `deny()` quand `deny()` existait déjà n'est pas un renommage. Un import qui fait pointer le même nom vers une autre classe est à lire.
+
+**Raisons fortes :** règle violée ou cycle, logique du domaine, zone sensible (auth, paiement, permissions…), signature publique modifiée et utilisée, code très utilisé, garde-fou retiré, exception avalée, tests supprimés, désactivés ou dont la valeur attendue a changé, migration, format persisté, dépendance externe, CI, manifeste, binaire, secret, langage non analysé.
+
+**Raisons faibles :** condition ou constante modifiée, aucun test du diff, quelques utilisateurs, concurrence, `!!`, `@Suppress`, gros changement…
+
+Il n'y a pas de score ni d'IA : les mêmes commits donnent toujours le même tri, et chaque raison est affichée. « À survoler » n'est pas une garantie d'absence de bug.
+
+Les coches « lu » restent dans ton navigateur. Raccourcis : `j` / `k` pour changer de fichier, `v` pour marquer lu et passer au suivant.
+
+Pour adapter le tri à ton projet, dans `.archdiff/rules.json` :
+
+```json
+{
+  "triage": {
+    "read": ["*/billing/*"],
+    "skim": ["*/preview/*"],
+    "generated": ["*/generated/*"]
+  }
+}
+```
+
+`read` force la lecture. `skim` ignore les raisons faibles, jamais les fortes. `generated` classe en mécanique, et n'est pris en compte que si la règle existe déjà dans la révision de base : une PR ne peut pas se déclarer elle-même sans risque.
+
+## Les commentaires
+
+Clique un numéro de ligne du diff pour commenter cette ligne. Le commentaire retient le texte de la ligne : si le code se décale, il suit ; si la ligne a changé, il est affiché sous le diff avec le code d'origine.
+
+### Ouvrir une PR GitHub
+
+```bash
+archdiff pr 42
+```
+
+Il faut un clone du dépôt et, pour lire les commentaires, la CLI [`gh`](https://cli.github.com) connectée avec un compte qui y a accès. Sans elle, le diff et le tri marchent quand même. archdiff récupère les commits de la PR sans toucher à tes branches ni à tes fichiers, puis affiche les fils sous les lignes concernées, et la discussion générale en bas de la liste. Recharge la page pour voir les nouveautés.
+
+**archdiff n'écrit rien sur GitHub.** Tes commentaires restent dans `.archdiff/state.json`.
+
+Les commentaires GitHub ne partent pas à l'agent d'office : n'importe qui peut écrire sur une PR publique, y compris des instructions pour ton agent. Clique sur « Transmettre à l'agent » pour ceux que tu retiens ; ils sont cités comme venant de GitHub.
+
+Un export fait avec `--pr` contient aussi ces commentaires.
 
 ## Sur une PR Android
 
@@ -65,7 +122,7 @@ jobs:
 
 À chaque push sur la PR :
 
-- **un commentaire** (toujours le même, mis à jour) avec le verdict, les nouvelles violations et les fichiers qui les causent, un **schéma Mermaid** des modules touchés (GitHub l'affiche directement), et la revue classe par classe repliée par module ;
+- **un commentaire** (toujours le même, mis à jour) avec le verdict, le **tri des fichiers**, les nouvelles violations et les fichiers qui les causent, un **schéma Mermaid** des modules touchés (GitHub l'affiche directement), et la revue classe par classe repliée par module ;
 - **la page interactive** (vue Composants, revue, diff) en artefact `archdiff` du run : télécharge, dézippe, ouvre ;
 - **le job échoue** si la PR ajoute une violation de `.archdiff/rules.json` (désactivable avec `fail-on-violation: 'false'`). Mets ce job en « required » dans la protection de branche pour bloquer le merge.
 
@@ -96,7 +153,7 @@ Pour chaque module modifié, archdiff sépare ce que **les autres modules voient
 - Un module modifié sans changement d'API affiche « API publique inchangée » : tu sais que tu peux passer vite.
 - En-tête : « API cassée : 2 modules ». Le commentaire de PR a une section **API publique** avec le diff des signatures cassantes.
 
-## Deux vues
+## Deux vues du diagramme
 
 **Composants** (par défaut), à la manière de l'outil montré par Uncle Bob : un **cadre par couche** (`domain`, `data`, `ui`…), et dans chaque cadre une **boîte par module qui liste directement son contenu** (classes, fonctions de haut niveau). Le chiffre en haut à gauche d'une boîte est son **niveau de dépendance** : 0 = ne dépend d'aucun autre module, et les fondations sont placées en haut.
 
@@ -123,8 +180,8 @@ Pour chaque module modifié, archdiff sépare ce que **les autres modules voient
 
 ## Dans le diagramme
 
-- **Vert** : nouveau module ou nouvelle dépendance. **Rouge pointillé** : supprimé. **Point orange** : fichiers ajoutés ou retirés dans le module.
-- **Rouge épais avec un !** : règle d'architecture violée, ou cycle entre deux modules.
+- **Vert** : nouveau module ou nouvelle dépendance. **Rouge pointillé** : supprimé. **Point orange** : fichiers ajoutés, retirés ou modifiés dans le module.
+- **Rouge épais avec un !** : règle d'architecture violée, ou cycle entre modules, quelle que soit sa longueur.
 - **Glisser** un module pour le placer ; la disposition est gardée d'un commit à l'autre.
 - **Cliquer** un module : ses dépendances entrantes et sortantes. Cliquer une flèche : les fichiers et imports qui la créent.
 - **Commenter** : sur un module, une flèche, ou une méthode / propriété précise. « Résolu » quand c'est corrigé.
@@ -166,9 +223,11 @@ Exemple de `rules.json` :
 }
 ```
 
+Les règles appliquées sont celles de la **révision de base** : une PR ne peut pas assouplir les règles qui la jugent. Si elle les modifie, archdiff le signale, et les nouvelles règles valent une fois fusionnées.
+
 ## La boucle avec l'agent
 
-1. L'agent code. Tu lances `archdiff serve origin/main` et tu regardes.
+1. L'agent code. Tu lances `archdiff pr` et tu lis ce qui est « à lire ».
 2. Tu commentes ce qui ne va pas.
 3. « Copier pour l'agent » (ou `archdiff notes`) et tu colles. Le texte dit quels fichiers créent la dépendance.
 4. L'agent corrige, tu relances : la flèche a disparu, tu passes le commentaire en résolu.
@@ -184,11 +243,11 @@ puis `archdiff diff origin/main HEAD` : aucune nouvelle violation n'est accepté
 
 Pour chaque fichier `.kt` de la révision (lu directement dans Git, sans checkout) : sa déclaration `package` et ses `import`. Pour la revue, un analyseur léger (`src/kotlin.js`) lit les déclarations de classes, propriétés et fonctions en ignorant commentaires et chaînes ; ce n'est pas un compilateur, mais il passe sur tout le code de Now in Android sans erreur. Un module = le package tronqué à `--depth` segments sous la racine. Un import vers un autre module = une flèche. Les imports externes (Compose, Ktor…) sont ignorés.
 
-Limites connues de cette v0 : les références au même package sans import ne comptent pas (normal, c'est le même module), les appels par nom complet sans import non plus, et les modules Gradle ne sont pas encore une granularité à part.
+Pour le tri : un petit analyseur lexical Kotlin (`src/lexer.js`) compare les jetons, les signatures et les imports des deux révisions. Il ne résout pas les types : un appel par nom complet sans import n'est pas compté dans les utilisateurs, et un paramètre ou une variable locale renommés sont « à survoler », faute de preuve.
+
+Limites connues : les références au même package sans import ne comptent pas (normal, c'est le même module), les appels par nom complet sans import non plus.
 
 ## Idées pour la suite
 
-- Granularité **module Gradle** (`settings.gradle.kts` + `project(":x")`).
-- Un vrai rendu UML des classes en zoomant dans un module.
+- Envoyer la review sur GitHub depuis archdiff.
 - Commentaires ancrés à une **zone** dessinée sur le canevas, pas seulement à un module.
-- Action GitHub qui poste l'export dans la PR.

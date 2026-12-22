@@ -288,7 +288,64 @@ svg.blasting .comp.ctx { opacity: 1; }
 .toast.on { opacity: 1; }
 #err { padding: 24px; color: var(--warn); }
 
+/* ---- triage ---- */
+[hidden] { display: none !important; }
+button:focus-visible, .frow:focus-visible, summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+#triage { flex: 1; display: flex; min-width: 0; min-height: 0; }
+#list { width: 420px; flex-shrink: 0; overflow: auto; border-right: 1px solid var(--line); background: var(--panel); }
+#triage .muted { color: var(--ink-3); font-size: 13px; }
+.summary { padding: 16px; border-bottom: 1px solid var(--line); }
+.summary .big { font-size: 20px; font-weight: 700; letter-spacing: -.015em; line-height: 1.25; }
+.tbar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; margin: 12px 0 6px; gap: 2px; }
+.tbar i { display: block; min-width: 3px; }
+.lv-read { background: var(--warn); } .lv-skim { background: var(--changed); } .lv-mechanical { background: var(--edge); }
+.keys { font-size: 12.5px; color: var(--ink-2); display: flex; gap: 14px; flex-wrap: wrap; }
+.keys i, .fname i.lv { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
+#list details > summary { position: sticky; top: 0; z-index: 1; background: var(--panel); padding: 10px 16px 6px; font-weight: 700; font-size: 13.5px; cursor: pointer; display: flex; gap: 8px; align-items: baseline; }
+#list details > summary::-webkit-details-marker { display: none; }
+#list details > summary::before { content: '▸'; color: var(--ink-3); font-size: 11px; }
+#list details[open] > summary::before { content: '▾'; }
+#list summary .muted { font-weight: 400; font-size: 12.5px; }
+.fgroup { padding: 8px 16px 2px; font-size: 12.5px; color: var(--ink-2); font-weight: 600; }
+.frow { display: grid; grid-template-columns: 20px 1fr auto; gap: 0 8px; padding: 7px 16px; cursor: pointer; border-left: 3px solid transparent; }
+.frow:hover, .frow.on { background: var(--bg); }
+.frow.on { border-left-color: var(--focus); }
+.frow input { margin: 3px 0 0; accent-color: var(--added); }
+.frow .nm { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.frow .why { grid-column: 2 / 4; font-size: 12.5px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.frow .num { font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.frow.seen .nm, .frow.seen .why { opacity: .5; }
+.plus { color: var(--added); } .minus { color: var(--removed); }
+#reader { flex: 1; overflow: auto; min-width: 0; background: var(--canvas); }
+#reader .inner { max-width: 1100px; padding: 18px 22px 60px; }
+#reader h2 { margin: 0; font-size: 18px; word-break: break-word; letter-spacing: -.01em; }
+#reader h3 { margin: 20px 0 6px; font-size: 13px; }
+#reader .diff { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); margin-top: 8px; }
+.top { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; }
+.reasons { margin: 0; padding: 0; list-style: none; }
+.reasons li { padding: 3px 0 3px 18px; position: relative; font-size: 13.5px; }
+.reasons li::before { content: ''; position: absolute; left: 2px; top: 10px; width: 8px; height: 8px; border-radius: 2px; background: var(--edge); }
+.reasons li.strong { font-weight: 600; } .reasons li.strong::before { background: var(--warn); }
+.reasons li.weak::before { background: var(--changed); }
+.sig { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; white-space: pre-wrap; word-break: break-word; padding: 2px 8px; border-radius: 4px; margin: 2px 0; }
+.sig.a { background: var(--added-bg); } .sig.d { background: var(--removed-bg); }
+.users { font-size: 13px; } .users summary { cursor: pointer; font-weight: 600; margin-top: 16px; } .users ul { margin: 6px 0 0; padding-left: 18px; }
+.lnk { border: none; background: none; padding: 0; color: var(--focus); text-align: left; }
+/* The comment stays in view when a long line makes the diff scroll sideways. */
+.lnote .hold { position: sticky; left: 104px; max-width: 640px; }
+.thread { border: 1px solid var(--line); border-left: 3px solid var(--focus); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; background: var(--panel); }
+.thread .msg + .msg { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.thread .who { font-size: 12.5px; color: var(--ink-3); } .thread .who b { color: var(--ink); }
+.thread p { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13.5px; }
+.thread .meta { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12.5px; margin-top: 8px; }
+.thread .meta a { color: var(--focus); }
+details.thread > summary { cursor: pointer; font-size: 13px; color: var(--ink-2); }
+.anchor { font-size: 12.5px; color: var(--ink-3); margin-bottom: 4px; overflow-wrap: anywhere; }
+.chip.gh { background: var(--bg); color: var(--focus); padding: 0 7px; }
+
 @media (max-width: 760px) {
+  #triage { flex-direction: column; } #list { width: 100%; height: 45%; border-right: none; border-bottom: 1px solid var(--line); }
+  #reader .inner { padding: 14px 16px 40px; } .lnote .hold { left: 10px; }
   main { flex-direction: column; }
   aside, .aside-wide { width: 100%; max-width: none; height: 46vh; border-left: none; border-top: 1px solid var(--line); }
   body.full-review aside { height: auto; flex: 1; }
@@ -307,16 +364,17 @@ svg.blasting .comp.ctx { opacity: 1; }
   <div class="stats" id="stats"></div>
   <div class="spacer"></div>
   <div class="tools">
-    <div class="seg" role="group" aria-label="Vue"><button id="modeComp" class="on">Composants</button><button id="modeGraph">Graphe</button></div>
-    <button class="btn" id="collapse" title="Une flèche par couche au lieu d'une par module">Regrouper les flèches</button>
-    <label class="toggle"><input type="checkbox" id="onlyChanges"> <span id="onlyLabel">Changements seulement</span></label>
-    <button class="btn" id="fit" title="Recadrer">Recadrer</button>
-    <button class="btn" id="relayout" title="Replacer les modules par couche">Réorganiser</button>
+    <div class="seg" role="group" aria-label="Vue"><button id="modeTriage">À lire</button><button id="modeComp">Composants</button><button id="modeGraph">Graphe</button></div>
+    <button class="btn" data-board id="collapse" title="Une flèche par couche au lieu d'une par module">Regrouper les flèches</button>
+    <label class="toggle" data-board><input type="checkbox" id="onlyChanges"> <span id="onlyLabel">Changements seulement</span></label>
+    <button class="btn" data-board id="fit" title="Recadrer">Recadrer</button>
+    <button class="btn" data-board id="relayout" title="Replacer les modules par couche">Réorganiser</button>
     <button class="btn primary" id="copyNotes" title="Copie les commentaires ouverts, prêts à donner à l'agent">Copier pour l'agent</button>
   </div>
 </header>
 <main>
-  <div id="stage">
+  <section id="triage" hidden><div id="list"></div><div id="reader" tabindex="-1"></div></section>
+  <div id="stage" data-board>
     <div class="crumbs" id="crumbs"></div>
     <svg id="svg" xmlns="http://www.w3.org/2000/svg">
       <defs>
@@ -333,7 +391,7 @@ svg.blasting .comp.ctx { opacity: 1; }
     <div class="legend">
       <span><i style="border-color:var(--added)"></i>nouvelle dépendance</span>
       <span><i style="border-color:var(--removed);border-top-style:dashed"></i>supprimée</span>
-      <span><i style="border-color:var(--warn);border-top-width:3px"></i>règle violée</span>
+      <span><i style="border-color:var(--warn);border-top-width:3px"></i>règle violée ou cycle</span>
       <span><i style="border-color:var(--edge)"></i>inchangée</span>
     </div>
     <div class="hint">Glisser : déplacer · Molette : zoom · Clic : détails et commentaires</div>
@@ -350,7 +408,7 @@ svg.blasting .comp.ctx { opacity: 1; }
       </div>
     </div>
   </div>
-  <aside><div class="scroll" id="panel"></div></aside>
+  <aside data-board><div class="scroll" id="panel"></div></aside>
 </main>
 <div class="toast" id="toast"></div>
 
@@ -379,6 +437,12 @@ async function load() {
     D = d; S = s;
   }
   S.positions ||= {}; S.notes ||= [];
+  // Each diff is sent once, with the triage; module reviews show the same lines.
+  const byPath = new Map(D.triage.files.map(f => [f.path, f]));
+  for (const n of Object.values(D.nodes)) if (n.review) for (const f of n.review.files) {
+    const t = byPath.get(f.file);
+    if (t) Object.assign(f, { hunks: t.hunks, truncated: t.truncated, level: t.level, oldPath: t.oldPath, codeOmitted: t.codeOmitted });
+  }
 }
 function storeKey() { return `archdiff:${D.repoName}:${D.root}:${D.depth}`; }
 let saveTimer = null;
@@ -415,9 +479,13 @@ function autoLayout(force) {
 }
 
 // ---------- helpers ----------
-const notesFor = (type, id) => S.notes.filter(n => n.target.type === type && n.target.id === id);
+// Notes taken on another pull request stay out of the way.
+const mine = n => !D.pr || !n.pr || n.pr === D.pr.number;
+// On its PR, a forwarded GitHub comment already shows as a thread.
+const visible = n => mine(n) && !(n.github && D.pr);
+const notesFor = (type, id) => S.notes.filter(n => visible(n) && n.target.type === type && n.target.id === id);
 const openNotes = (type, id) => notesFor(type, id).filter(n => n.status !== 'resolved');
-const violationsFor = edgeId => D.violations.filter(v => v.edge === edgeId);
+const violationsFor = edgeId => D.violations.filter(v => v.edge === edgeId || (v.edges || []).includes(edgeId));
 function visibleNode(n) {
   if (!onlyChanges) return true;
   if (n.status !== 'unchanged') return true;
@@ -449,8 +517,11 @@ function boxExit(cx, cy, tx, ty) {
 
 // ---------- render ----------
 function render() {
-  applyAsideWidth();
   renderHeader();
+  // One of the two screens is empty at any time: their comment forms share ids.
+  if (mode === 'triage') { $('panel').innerHTML = ''; renderTriage(); return; }
+  $('reader').innerHTML = ''; shownPath = null;
+  applyAsideWidth();
   if (mode === 'graph') { renderLinks(); renderNodes(); }
   else renderComponents();
   renderCrumbs();
@@ -539,14 +610,14 @@ function renderNodes() {
     const tt = el('title', {}, g); tt.textContent = n.id;
     if (n.status === 'changed') el('circle', { cx: NODE_W - 12, cy: 12, r: 4, fill: 'var(--changed)' }, g);
     if (n.api) { apiPill(g, NODE_W - 58, 5, apiKind(n)); g.addEventListener('mouseenter', () => showBlast(n.id)); g.addEventListener('mouseleave', () => showBlast(blastPin)); }
-    const cnt = openNotes('node', n.id).length + S.notes.filter(x => x.status !== 'resolved' && (x.target.type === 'member' || x.target.type === 'line') && x.target.node === n.id).length;
+    const cnt = openNotes('node', n.id).length + S.notes.filter(x => mine(x) && x.status !== 'resolved' && ['member', 'line', 'file'].includes(x.target.type) && x.target.node === n.id).length;
     if (cnt) { const b = el('g', { class: 'badge', transform: `translate(${NODE_W - 2},${NODE_H - 2})` }, g); el('circle', { r: 10 }, b); const t = el('text', { y: 3.5 }, b); t.textContent = cnt; }
     attachDrag(g, n.id);
   }
 }
 
 // ---------- component view (frames per layer, boxes listing their contents) ----------
-let mode = 'comp';
+let mode = 'triage';         // 'triage' | 'comp' | 'graph'
 let drill = [];              // [] | ['layer', name] | ['comp', nodeId]
 let collapseArrows = false;
 let compRects = {};          // id -> {x, y, w, h} from the last render
@@ -560,7 +631,7 @@ function impactSets() {
   if (impactCache) return impactCache;
   const core = new Set();
   for (const n of Object.values(D.nodes)) if (n.status !== 'unchanged' || (n.review && n.review.files.length)) core.add(n.id);
-  const viol = new Set(D.violations.map(v => v.edge));
+  const viol = new Set(D.violations.flatMap(v => v.edges || [v.edge]));
   for (const e of Object.values(D.edges)) if (e.status !== 'unchanged' || viol.has(e.id)) { core.add(e.from); core.add(e.to); }
   const ctx = new Set();
   for (const e of Object.values(D.edges)) {
@@ -805,7 +876,7 @@ function renderComponents() {
       const n = b.n;
       compRects[n.id] = { x: b.pos.x, y: b.pos.y, w: BW, h: b.h, layer: f.layer, ox: f.ox, oy: f.oy, posKey: b.posKey };
       const { g: bg } = drawBox(gN, { id: n.id, x: b.pos.x, y: b.pos.y, w: BW, title: nodeLabel(n), level: lv[n.id], lines: b.ctx ? [] : b.lines, compact: b.ctx, api: apiKind(n), onLine: l => openRef(n.id, l.ref), status: (n.status === 'changed' ? '' : n.status) + (b.ctx ? ' ctx' : ''), color: f.color, selected: selected && selected.type === 'node' && selected.id === n.id, dim: focus && !neighbours.has(n.id), counts: n.review && n.review.counts, maxLines: b.maxLines });
-      const cnt = openNotes('node', n.id).length + S.notes.filter(x => x.status !== 'resolved' && (x.target.type === 'member' || x.target.type === 'line') && x.target.node === n.id).length;
+      const cnt = openNotes('node', n.id).length + S.notes.filter(x => mine(x) && x.status !== 'resolved' && ['member', 'line', 'file'].includes(x.target.type) && x.target.node === n.id).length;
       if (cnt) { const bd = el('g', { class: 'badge', transform: `translate(${BW - 2},${b.h - 2})` }, bg); el('circle', { r: 10 }, bd); const t2 = el('text', { y: 3.5 }, bd); t2.textContent = cnt; }
       if (n.api) {
         bg.addEventListener('mouseenter', () => showBlast(n.id));
@@ -973,7 +1044,7 @@ function showBlast(id) {
 function renderHeader() {
   const f = D.fromInfo, t = D.toInfo;
   $('range').innerHTML = `<span class="rev"><b>${esc(f.label)}</b><span title="${esc(f.subject)}">${esc(f.subject)}</span></span><span>→</span><span class="rev"><b>${esc(t.label)}</b><span title="${esc(t.subject)}">${esc(t.subject)}</span></span>`;
-  const s = D.stats, open = S.notes.filter(n => n.status !== 'resolved').length;
+  const s = D.stats, open = S.notes.filter(n => mine(n) && n.status !== 'resolved').length;
   const v = D.violations.length;
   $('stats').innerHTML = [
     s.nodesAdded ? `<span class="chip add">+${s.nodesAdded} module${s.nodesAdded > 1 ? 's' : ''}</span>` : '',
@@ -1061,16 +1132,26 @@ function memberPatch(n, file, m) {
 }
 
 function diffRows(lines, file, nodeId) {
+  const at = placeComments(D.triage.files.find(f => f.path === file) || { path: file, hunks: [] }).at;
   let html = '';
   for (const l of lines) {
     const side = l.t === '-' ? 'old' : 'new', num = l.t === '-' ? l.o : l.n;
     const key = `${file}|${side}|${num}`;
-    const notes = S.notes.filter(x => x.target.type === 'line' && x.target.file === file && x.target.side === side && x.target.line === num);
-    html += `<div class="dl ${l.t === '+' ? 'add' : l.t === '-' ? 'del' : ''}"><button class="lno" data-line="${esc(key)}" title="Commenter cette ligne">${l.o ?? ''}</button><button class="lno" data-line="${esc(key)}" title="Commenter cette ligne">${l.n ?? ''}</button><span class="sg">${l.t === ' ' ? '' : l.t}</span><span class="cd">${esc(l.s) || ' '}</span></div>`;
-    for (const nt of notes) html += `<div class="lnote notes"><div class="note ${nt.status}"><p>${esc(nt.text)}</p><div class="meta"><button data-act="toggle" data-id="${nt.id}">${nt.status === 'resolved' ? 'Rouvrir' : 'Résolu'}</button><button data-act="del" data-id="${nt.id}">Supprimer</button></div></div></div>`;
-    if (lineDraft && lineDraft.key === key) html += `<div class="lnote"><textarea id="lineText" placeholder="Commentaire sur la ligne ${num}…"></textarea><div class="row"><button class="btn" id="lineCancel">Annuler</button><button class="btn primary" id="lineAdd" data-node="${esc(nodeId)}" data-code="${esc(l.s)}">Commenter</button></div></div>`;
+    html += `<div class="dl ${l.t === '+' ? 'add' : l.t === '-' ? 'del' : ''}"><button class="lno" tabindex="-1" data-line="${esc(key)}" title="Commenter cette ligne">${l.o ?? ''}</button><button class="lno" data-line="${esc(key)}" aria-label="Commenter la ligne ${num}" title="Commenter cette ligne">${l.n ?? ''}</button><span class="sg">${l.t === ' ' ? '' : l.t}</span><span class="cd">${esc(l.s) || ' '}</span></div>`;
+    // A context line has both numbers: comments may sit on either.
+    const under = [l.o !== undefined && at.get('old' + l.o), l.n !== undefined && at.get('new' + l.n)].filter(Boolean).join('');
+    if (under) html += `<div class="lnote notes"><div class="hold">${under}</div></div>`;
+    if (lineDraft && lineDraft.key === key) html += `<div class="lnote"><div class="hold"><textarea id="lineText" placeholder="Commentaire sur la ligne ${num}…">${esc(lineDraft.text || '')}</textarea><div class="row"><button class="btn" id="lineCancel">Annuler</button><button class="btn primary" id="lineAdd" data-node="${esc(nodeId || '')}" data-code="${esc(l.s)}">Commenter</button></div></div></div>`;
   }
   return html;
+}
+function hunksHtml(f, nodeId) {
+  if (f.codeOmitted) return '<p class="muted" style="padding:8px 10px;margin:0">Code non inclus dans cet export.</p>';
+  if (f.movedTo) return `<p class="muted" style="padding:8px 10px;margin:0">Déplacé vers <code>${esc(f.movedTo)}</code>.</p>`;
+  if (f.binary) return '<p class="muted" style="padding:8px 10px;margin:0">Fichier binaire.</p>';
+  if (!f.hunks || !f.hunks.length) return '<p class="muted" style="padding:8px 10px;margin:0">Aucune ligne modifiée.</p>';
+  return '<div class="diff">' + f.hunks.map(h => `<div class="hunk">@@ -${h.oldStart} +${h.newStart} @@ ${esc(h.header)}</div>${diffRows(h.lines, f.path || f.file, nodeId)}`).join('')
+    + (f.truncated ? '<div class="hunk">… diff tronqué (fichier trop long)</div>' : '') + '</div>';
 }
 
 function filesBlock(n) {
@@ -1083,19 +1164,10 @@ function filesBlock(n) {
     const bar = Array.from({ length: 5 }, (_, i) => `<i class="${i < Math.round(a / tot * 5) ? 'a' : i < Math.round(a / tot * 5) + Math.round(d / tot * 5) ? 'd' : ''}"></i>`).join('');
     html += `<div class="file"><button class="file-head" data-file="${esc(f.file)}"><span class="chev">${open ? '▾' : '▸'}</span>
       ${f.status !== 'modified' ? `<span class="tag ${f.status}">${f.status === 'added' ? 'nouveau' : 'supprimé'}</span>` : ''}
-      <span class="fname"><span class="fdir">${esc(dir ? dir.replace(/^.*?src\/[^/]+\/(kotlin|java)\//, '') + '/' : '')}</span><b>${esc(name)}</b></span>
+      <span class="fname">${f.level ? `<i class="lv lv-${f.level}" title="${LEVEL_FR[f.level]}"></i>` : ''}<span class="fdir">${esc(dir ? dir.replace(/^.*?src\/[^/]+\/(kotlin|java)\//, '') + '/' : '')}</span><b>${esc(name)}</b></span>
       <span class="fstat"><span class="a">+${a}</span> <span class="d">−${d}</span><span class="bar">${bar}</span></span></button>`;
     if (open) {
-      if (!f.hunks) html += '<p class="muted" style="padding:8px 10px;margin:0">Diff indisponible.</p>';
-      else {
-        html += '<div class="diff">';
-        for (const h of f.hunks) {
-          html += `<div class="hunk">@@ -${h.oldStart} +${h.newStart} @@ ${esc(h.header)}</div>`;
-          html += diffRows(h.lines, f.file, n.id);
-        }
-        if (f.truncated) html += '<div class="hunk">… diff tronqué (fichier trop long)</div>';
-        html += '</div>';
-      }
+      html += hunksHtml(f, n.id);
     }
     html += '</div>';
   }
@@ -1224,13 +1296,13 @@ function reviewBlock(n) {
   return html;
 }
 
-function notesBlock(type, id) {
-  const list = notesFor(type, id);
-  return `<h3>Commentaires</h3><div class="notes">${list.map(n => `
-    <div class="note ${n.status}"><p>${esc(n.text)}</p>
-      <div class="meta"><span>${new Date(n.createdAt).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}</span>
-      <button data-act="toggle" data-id="${n.id}">${n.status === 'resolved' ? 'Rouvrir' : 'Résolu'}</button>
-      <button data-act="del" data-id="${n.id}">Supprimer</button></div></div>`).join('')}
+const when = d => new Date(d).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
+const noteCard = n => `<div class="note ${n.status}"><p>${esc(n.text)}</p>
+      <div class="meta"><span>${when(n.createdAt)}</span>
+      <button data-act="toggle" data-id="${esc(n.id)}">${n.status === 'resolved' ? 'Rouvrir' : 'Résolu'}</button>
+      <button data-act="del" data-id="${esc(n.id)}">Supprimer</button></div></div>`;
+function notesBlock(type, id, extra = '') {
+  return `<h3>Commentaires</h3><div class="notes">${extra}${notesFor(type, id).map(noteCard).join('')}
     <textarea id="noteText" placeholder="Ce qui ne va pas, ce que tu voudrais à la place…"></textarea>
     <div class="row"><button class="btn primary" id="addNote">Ajouter</button></div></div>`;
 }
@@ -1248,6 +1320,7 @@ function applyAsideWidth() {
   document.body.classList.toggle('full-review', !!(wide && fullPanel));
 }
 
+const fileLink = p => (T().files.some(f => f.path === p) ? `<button class="lnk" data-file-link="${esc(p)}">${esc(base(p))}</button>` : esc(base(p)));
 function renderPanel() {
   const P = $('panel');
   applyAsideWidth();
@@ -1272,8 +1345,8 @@ function renderPanel() {
     P.innerHTML = `<h2>${esc(isGradle() ? n.gradlePath : n.id)}</h2><div class="muted">${isGradle() ? `module Gradle${n.buildFile ? ' · <code>' + esc(n.buildFile) + '</code>' : ''} · ${n.files.length} fichier${n.files.length > 1 ? 's' : ''} Kotlin` : D.root ? esc(D.root) + '.' + esc(n.id) : ''} · <span class="tag ${n.status}">${STATUS_FR[n.status]}</span></div>
       ${apiBlock(n)}
       ${reviewBlock(n)}
-      ${n.filesAdded.length && n.status !== 'added' ? `<h3>Fichiers ajoutés</h3><ul>${n.filesAdded.map(f => `<li class="mono">${esc(f.split('/').pop())}</li>`).join('')}</ul>` : ''}
-      ${n.filesRemoved.length && n.status !== 'removed' ? `<h3>Fichiers supprimés</h3><ul>${n.filesRemoved.map(f => `<li class="mono">${esc(f.split('/').pop())}</li>`).join('')}</ul>` : ''}
+      ${n.filesAdded.length && n.status !== 'added' ? `<h3>Fichiers ajoutés</h3><ul>${n.filesAdded.map(f => `<li class="mono">${fileLink(f)}</li>`).join('')}</ul>` : ''}
+      ${n.filesRemoved.length && n.status !== 'removed' ? `<h3>Fichiers supprimés</h3><ul>${n.filesRemoved.map(f => `<li class="mono">${fileLink(f)}</li>`).join('')}</ul>` : ''}
       <h3>Dépend de (${out.length})</h3>${depList(out, 'to')}
       <h3>Utilisé par (${inc.length})</h3>${depList(inc, 'from')}
       ${notesBlock('node', n.id)}`;
@@ -1286,7 +1359,7 @@ function renderPanel() {
       <div class="muted">Dépendance ${EDGE_FR[e.status]} · ${e.weight || e.weightBefore} import${(e.weight || e.weightBefore) > 1 ? 's' : ''}</div>
       ${isGradle() ? `<div class="gradle-info">${e.gradle ? `Déclarée dans Gradle : <code>${esc((e.configs || []).join(', '))}</code>${!e.gradleBefore && e.status !== 'added' ? ' <span class="tag added">nouveau</span>' : ''}` : e.gradleBefore ? 'Déclaration Gradle <b>supprimée</b>' : 'Pas déclarée dans le <code>build.gradle</code> du module : la dépendance arrive par transitivité (<code>api</code>) ou par un plugin de convention.'}${e.gradle && !e.weight ? '<br>Déclarée mais <b>aucun import</b> ne l\'utilise : peut-être superflue.' : ''}</div>` : ''}
       ${vs.map(v => `<div class="alert"><b>${v.rule === 'cycle' ? 'Cycle' : 'Règle violée : ' + esc(v.rule)}</b>${v.why ? '<br>' + esc(v.why) : ''}</div>`).join('')}
-      <h3>D'où vient cette dépendance</h3><ul>${Object.entries(byFile).map(([f, imps]) => `<li><span class="mono">${esc(f.split('/').slice(-1)[0])}</span><br><span class="muted">${esc(f.split('/src/')[1] ? 'src/' + f.split('/src/')[1].split('/')[0] : '')} · ${imps.map(esc).join(', ')}</span></li>`).join('')}</ul>
+      <h3>D'où vient cette dépendance</h3><ul>${Object.entries(byFile).map(([f, imps]) => `<li><span class="mono">${fileLink(f)}</span><br><span class="muted">${esc(f.split('/src/')[1] ? 'src/' + f.split('/src/')[1].split('/')[0] : '')} · ${imps.map(esc).join(', ')}</span></li>`).join('')}</ul>
       ${notesBlock('edge', e.id)}`;
   }
   P.querySelectorAll('[data-edge]').forEach(li => li.addEventListener('click', () => select({ type: 'edge', id: li.dataset.edge }, true)));
@@ -1308,24 +1381,6 @@ function renderPanel() {
   P.querySelectorAll('[data-file]').forEach(b => b.addEventListener('click', () => { const f = b.dataset.file; collapsedFiles.has(f) ? collapsedFiles.delete(f) : collapsedFiles.add(f); renderPanelKeepScroll(); }));
   const ft = $('fullToggle');
   if (ft) ft.addEventListener('click', () => { fullPanel = !fullPanel; renderPanelKeepScroll(); });
-  P.querySelectorAll('[data-line]').forEach(b => b.addEventListener('click', () => {
-    const [file, side, line] = b.dataset.line.split('|');
-    lineDraft = lineDraft && lineDraft.key === b.dataset.line ? null : { key: b.dataset.line, file, side, line: +line };
-    renderPanelKeepScroll();
-    const ta = $('lineText'); if (ta) ta.focus();
-  }));
-  const la = $('lineAdd');
-  if (la) {
-    const ta = $('lineText');
-    const submit = () => {
-      const text = ta.value.trim(); if (!text) return;
-      S.notes.push({ id: 'n' + Date.now().toString(36), target: { type: 'line', node: la.dataset.node, file: lineDraft.file, side: lineDraft.side, line: lineDraft.line, code: la.dataset.code }, text, status: 'open', createdAt: new Date().toISOString(), rev: D.toInfo.label });
-      lineDraft = null; save(); renderHeader(); render(); toast('Commentaire ajouté');
-    };
-    la.addEventListener('click', submit);
-    $('lineCancel').addEventListener('click', () => { lineDraft = null; renderPanelKeepScroll(); });
-    ta.addEventListener('keydown', ev => { if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) submit(); if (ev.key === 'Escape') { lineDraft = null; renderPanelKeepScroll(); } });
-  }
   P.querySelectorAll('[data-showall]').forEach(b => b.addEventListener('click', () => {
     const id = b.dataset.showall; showAll.has(id) ? showAll.delete(id) : showAll.add(id); renderPanelKeepScroll();
   }));
@@ -1338,29 +1393,60 @@ function renderPanel() {
       const cls = D.nodes[nodeId].review.classes.find(c => c.key === clsKey);
       const m = cls.members.find(x => x.key === memKey);
       const label = (cls.kind === 'file' ? '' : cls.name + '.') + m.name;
-      S.notes.push({ id: 'n' + Date.now().toString(36), target: { type: 'member', id, node: nodeId, label, signature: m.signature, file: cls.file, line: m.line }, text, status: 'open', createdAt: new Date().toISOString(), rev: D.toInfo.label });
-      save(); renderHeader(); renderNodes(); renderPanelKeepScroll(); toast('Commentaire ajouté');
+      addNote({ type: 'member', id, node: nodeId, label, signature: m.signature, file: cls.file, line: m.line }, text);
+      save(); refresh(); toast('Commentaire ajouté');
     };
     b.addEventListener('click', submit);
     ta.addEventListener('keydown', ev => { if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) submit(); });
   });
+  P.querySelectorAll('[data-file-link]').forEach(b => b.addEventListener('click', () => openFile(b.dataset.fileLink)));
+  wireComments(P, selected);
+}
+
+function addNote(target, text, extra = {}) {
+  S.notes.push({ id: 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), target, text, status: 'open', createdAt: new Date().toISOString(), rev: D.toInfo.label, ...(D.pr ? { pr: D.pr.number } : {}), ...extra });
+}
+/** Redraws the current screen where the reader left it. */
+function refresh() {
+  if (mode === 'triage') return render();
+  const sc = $('panel').scrollTop;
+  render();
+  $('panel').scrollTop = sc;
+}
+/** Comment forms, shared by the side panel and the triage reader. `target`: what #noteText is about. */
+function wireComments(P, target) {
+  P.querySelectorAll('[data-line]').forEach(b => b.addEventListener('click', () => {
+    const parts = b.dataset.line.split('|'), line = +parts.pop(), side = parts.pop(), file = parts.join('|');
+    lineDraft = lineDraft && lineDraft.key === b.dataset.line ? null : { key: b.dataset.line, file, side, line, text: lineDraft ? lineDraft.text : '' };
+    refresh();
+    const ta = $('lineText'); if (ta) ta.focus({ preventScroll: true });
+  }));
+  const submitOn = (button, ta, make) => {
+    const submit = () => {
+      const text = ta.value.trim(); if (!text) return;
+      make(text); ta.value = '';
+      save(); refresh(); toast('Commentaire ajouté');
+    };
+    button.addEventListener('click', submit);
+    ta.addEventListener('keydown', ev => { if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) submit(); });
+  };
+  const la = $('lineAdd');
+  if (la) {
+    const ta = $('lineText'), d = lineDraft;
+    const cancel = () => { lineDraft = null; refresh(); };
+    ta.addEventListener('input', () => { d.text = ta.value; });
+    ta.addEventListener('keydown', ev => { if (ev.key === 'Escape') { ev.stopPropagation(); cancel(); } });
+    $('lineCancel').addEventListener('click', cancel);
+    submitOn(la, ta, text => { addNote({ type: 'line', node: la.dataset.node || null, file: d.file, side: d.side, line: d.line, code: la.dataset.code }, text); lineDraft = null; });
+  }
   P.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => {
     const note = S.notes.find(n => n.id === b.dataset.id);
     if (b.dataset.act === 'del') S.notes = S.notes.filter(n => n !== note);
     else note.status = note.status === 'resolved' ? 'open' : 'resolved';
-    save(); renderHeader(); renderLinks(); renderNodes(); renderPanelKeepScroll();
+    save(); refresh();
   }));
-  const add = $('addNote');
-  if (add) {
-    const ta = $('noteText');
-    const submit = () => {
-      const text = ta.value.trim(); if (!text) return;
-      S.notes.push({ id: 'n' + Date.now().toString(36), target: { ...selected }, text, status: 'open', createdAt: new Date().toISOString(), rev: D.toInfo.label });
-      save(); render(); toast('Commentaire ajouté');
-    };
-    add.addEventListener('click', submit);
-    ta.addEventListener('keydown', ev => { if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) submit(); });
-  }
+  P.querySelectorAll('[data-forward]').forEach(b => b.addEventListener('click', () => forward(b.dataset.forward)));
+  if ($('addNote')) submitOn($('addNote'), $('noteText'), text => addNote({ ...target }, text));
 }
 
 function ensureVisible(id) {
@@ -1388,6 +1474,204 @@ function select(sel, center) {
   }
 }
 
+// ---------- triage ----------
+// "Read" marks are personal: kept in the browser, never in the shared state.json.
+// They hold a fingerprint of the change, so a file edited again becomes unread.
+let current = null, seen = {}, shownPath = null;
+const LEVEL_FR = { read: 'À lire', skim: 'À survoler', mechanical: 'Mécanique' };
+const T = () => D.triage;
+const isSeen = f => seen[f.path] === f.fingerprint;
+const code = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
+const base = p => p.split('/').pop(), dir = p => p.split('/').slice(0, -1).join('/');
+const seenKey = () => 'archdiff:seen:' + D.repoName;
+const pl = (n, w) => plural(n, w);
+function loadSeen() { try { seen = JSON.parse(localStorage.getItem(seenKey()) || '{}'); } catch { seen = {}; } }
+function markSeen(files, on) {
+  for (const f of files) if (on) seen[f.path] = f.fingerprint; else delete seen[f.path];
+  try { localStorage.setItem(seenKey(), JSON.stringify(seen)); } catch {}
+  render();
+}
+const nums = f => f.binary ? 'binaire' : `<span class="plus">+${f.added}</span> <span class="minus">−${f.removed}</span>`;
+
+function fileRow(f, showWhy = true) {
+  const again = seen[f.path] && !isSeen(f);
+  const open = openNotes('file', f.path).length + lineNotes(f).filter(n => n.status !== 'resolved').length, gh = openThreads(f);
+  return `<div class="frow ${f.path === current ? 'on' : ''} ${isSeen(f) ? 'seen' : ''}" data-file="${esc(f.path)}" tabindex="0" title="${esc(f.path)}">
+    <input type="checkbox" ${isSeen(f) ? 'checked' : ''} aria-label="Lu : ${esc(base(f.path))}">
+    <div class="nm">${esc(base(f.path))}${again ? ' <span class="tag changed">modifié depuis ta lecture</span>' : ''}${open ? ` <span class="chip note" style="padding:0 7px" title="Tes commentaires">${open}</span>` : ''}${gh ? ` <span class="chip gh" title="Fils ouverts sur GitHub">GitHub ${gh}</span>` : ''}</div>
+    <div class="num">${nums(f)}</div>
+    ${showWhy ? `<div class="why">${code(f.reasons[0].text)}${f.reasons.length > 1 ? ` <span class="muted">· +${f.reasons.length - 1} raison${f.reasons.length > 2 ? 's' : ''}</span>` : ''}</div>` : ''}</div>`;
+}
+
+const opened = { read: true, skim: true, mechanical: false };
+function renderTriage() {
+  const s = T().summary, files = T().files, by = l => files.filter(f => f.level === l);
+  const todo = by('read'), done = todo.filter(isSeen).length;
+  const L = $('list'), top = L.scrollTop;
+  const pct = s.total.lines ? Math.round(100 * s.read.lines / s.total.lines) : 0;
+  let html = `<div class="summary">${D.pr ? `<div class="muted" style="margin:0 0 6px"><a href="${esc(D.pr.url)}" target="_blank" rel="noopener noreferrer" style="color:var(--focus)">PR ${D.pr.number}</a> · ${esc(D.pr.author)}${D.pr.state !== 'OPEN' ? ` · ${D.pr.state === 'MERGED' ? 'fusionnée' : 'fermée'}` : ''}<br>${esc(D.pr.title)}</div>` : ''}<div class="big">${!files.length ? 'Aucun fichier modifié' : todo.length ? (done === todo.length ? 'Tout ce qui est à lire est lu' : `${pl(todo.length - done, 'fichier')} à lire`) : 'Rien à lire de près'}</div>
+    ${files.length ? `<div class="muted">${s.read.lines} lignes sur ${s.total.lines} (${pct} %)${done && done < todo.length ? ` · ${pl(done, 'fichier')} déjà lu${done > 1 ? 's' : ''}` : ''}</div>
+    <div class="tbar" aria-hidden="true">${['read', 'skim', 'mechanical'].filter(l => s[l].files).map(l => `<i class="lv-${l}" style="flex:${Math.max(1, s[l].lines)}"></i>`).join('')}</div>
+    <div class="keys">${['read', 'skim', 'mechanical'].map(l => `<span><i class="lv-${l}"></i>${s[l].files} ${LEVEL_FR[l].toLowerCase()}${l === 'mechanical' && s[l].files > 1 ? 's' : ''}</span>`).join('')}</div>` : ''}
+    ${D.mergeBaseOf ? `<div class="muted" style="margin-top:8px">Comparé à l'ancêtre commun avec <code>${esc(D.mergeBaseOf)}</code>.</div>` : ''}
+    ${D.prWarning ? `<div class="alert">Commentaires GitHub non lus. ${code(D.prWarning)}</div>` : ''}
+    ${D.rulesChange === 'modified' || D.rulesChange === 'removed' ? `<div class="alert"><b>Règles ${D.rulesChange === 'removed' ? 'supprimées' : 'modifiées'} dans ce diff.</b> Celles de la base restent appliquées.</div>` : ''}</div>`;
+  for (const l of ['read', 'skim', 'mechanical']) {
+    const fs = by(l);
+    if (!fs.length) continue;
+    html += `<details data-level="${l}" ${opened[l] ? 'open' : ''}><summary>${LEVEL_FR[l]} <span class="muted">${fs.filter(isSeen).length}/${fs.length} · ${s[l].lines} lignes</span></summary>`;
+    if (l !== 'mechanical') html += fs.map(f => fileRow(f)).join('');
+    else {
+      const g = new Map();
+      for (const f of fs) { if (!g.has(f.group)) g.set(f.group, []); g.get(f.group).push(f); }
+      for (const [name, xs] of g) html += `<div class="fgroup">${code(name)} <span class="muted">(${xs.length})</span></div>${xs.map(f => fileRow(f, false)).join('')}`;
+    }
+    html += '</details>';
+  }
+  const e = elsewhere(), rest = e.talk.length + e.threads.length + e.notes.length;
+  if (rest) html += `<div class="frow ${current === TALK ? 'on' : ''}" id="talkRow" tabindex="0" style="border-top:1px solid var(--line);padding:12px 16px"><div></div><div class="nm">${D.pr ? 'Discussion' : 'Autres commentaires'}</div><div class="num">${rest}</div></div>`;
+  L.innerHTML = html;
+  if (rest) { const go = () => { current = TALK; renderTriage(); }; $('talkRow').addEventListener('click', go); $('talkRow').addEventListener('keydown', ev => { if (ev.key === 'Enter') go(); }); }
+  L.scrollTop = top;
+  L.querySelectorAll('details').forEach(d => d.addEventListener('toggle', () => { opened[d.dataset.level] = d.open; }));
+  L.querySelectorAll('[data-file]').forEach(row => {
+    const f = files.find(x => x.path === row.dataset.file);
+    row.querySelector('input').addEventListener('click', ev => { ev.stopPropagation(); markSeen([f], ev.target.checked); });
+    row.addEventListener('click', () => openFile(f.path));
+    row.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target === row) openFile(f.path); });
+  });
+  renderReader();
+}
+
+// ---------- comments on lines, and those read from GitHub ----------
+const threadsOf = f => (D.pr ? D.pr.threads.filter(t => t.path === f.path || t.path === f.oldPath) : []);
+const openThreads = f => threadsOf(f).filter(t => !t.resolved).length;
+const lineNotes = f => S.notes.filter(n => visible(n) && n.target.type === 'line' && (n.target.file === f.path || n.target.file === f.oldPath));
+
+/** Where a line note belongs now: same line, else the nearest line with the same text, else nowhere. */
+function anchorOf(f, t) {
+  const same = t.code === undefined ? () => true : l => l.s === t.code;
+  let best = null;
+  for (const h of f.hunks) for (const l of h.lines) {
+    const n = l[t.side === 'old' ? 'o' : 'n'];
+    if (n === undefined || !same(l)) continue;
+    if (best === null || Math.abs(n - t.line) < Math.abs(best - t.line)) best = n;
+  }
+  // A blank or a lone brace is everywhere: only trust it where it was.
+  if (best !== t.line && t.code !== undefined && !/\w/.test(t.code)) return null;
+  return best;
+}
+
+const forwarded = id => S.notes.find(n => n.github && n.github.thread === id);
+function forward(id) {
+  const done = forwarded(id);
+  if (done) S.notes = S.notes.filter(n => n !== done);
+  else {
+    const t = D.pr.threads.find(x => x.id === id), f = T().files.find(x => x.path === t.path || x.oldPath === t.path);
+    const text = t.comments.map(c => `${c.author} : ${c.body}`).join('\n');
+    const row = t.line && f?.hunks.flatMap(h => h.lines).find(l => (t.side === 'old' ? l.o : l.n) === t.line);
+    const node = f?.module || null, github = { thread: id, url: t.comments[0].url };
+    addNote(t.line ? { type: 'line', node, file: t.path, side: t.side, line: t.line, ...(row ? { code: row.s } : {}) } : { type: 'file', node, id: t.path }, text, { github });
+  }
+  save(); refresh(); toast(done ? 'Retiré de la liste pour l\'agent' : 'Ajouté à la liste pour l\'agent');
+}
+const message = c => `<div class="msg"><div class="who"><b>${esc(c.author)}</b> · ${when(c.at)}${c.review === 'APPROVED' ? ' · a approuvé' : c.review === 'CHANGES_REQUESTED' ? ' · demande des changements' : ''}</div><p>${code(c.body)}</p></div>`;
+function threadCard(t, where = '') {
+  const inner = `${where ? `<div class="anchor">${where}</div>` : ''}${t.comments.map(message).join('')}${t.missing > 0 ? `<p class="muted">et ${pl(t.missing, 'réponse')} de plus sur GitHub</p>` : ''}
+    <div class="meta"><button class="lnk" data-forward="${esc(t.id)}">${forwarded(t.id) ? 'Ne plus transmettre à l\'agent' : 'Transmettre à l\'agent'}</button>${t.comments[0].url ? `<a href="${esc(t.comments[0].url)}" target="_blank" rel="noopener noreferrer">Voir sur GitHub</a>` : ''}</div>`;
+  return t.resolved ? `<details class="thread"><summary>Résolu sur GitHub · ${esc(t.comments[0].author)}</summary>${inner}</details>` : `<div class="thread">${inner}</div>`;
+}
+
+/** Splits what targets a file between the lines on screen and the rest. */
+function placeComments(f) {
+  const at = new Map(), loose = [];
+  const put = (side, line, html) => { const k = side + line; at.set(k, (at.get(k) || '') + html); };
+  const shown = new Set(f.hunks.flatMap(h => h.lines.flatMap(l => [l.o !== undefined && 'old' + l.o, l.n !== undefined && 'new' + l.n])));
+  for (const t of threadsOf(f)) {
+    if (t.line && shown.has(t.side + t.line)) put(t.side, t.line, threadCard(t, t.startLine && t.startLine !== t.line ? `Lignes ${t.startLine} à ${t.line}` : ''));
+    else loose.push(threadCard(t, t.outdated ? `Sur une version précédente${t.originalLine ? `, ligne ${t.originalLine}` : ''}` : t.line ? `Ligne ${t.line}` : ''));
+  }
+  for (const n of lineNotes(f)) {
+    const line = anchorOf(f, n.target);
+    if (line !== null) put(n.target.side, line, noteCard(n));
+    else loose.push(`<div class="anchor">Ligne ${n.target.line}, qui a changé depuis${n.target.code ? ` : <code>${esc(n.target.code.trim())}</code>` : ''}</div>${noteCard(n)}`);
+  }
+  return { at, loose: loose.join('') };
+}
+/** Comments with no file on screen: the PR conversation, and files outside the diff. */
+function elsewhere() {
+  const known = new Set(T().files.flatMap(f => [f.path, f.oldPath]));
+  return {
+    talk: D.pr ? D.pr.talk : [],
+    threads: D.pr ? D.pr.threads.filter(t => !known.has(t.path)) : [],
+    notes: S.notes.filter(n => visible(n) && (n.target.type === 'file' || n.target.type === 'line') && !known.has(n.target.file || n.target.id)),
+  };
+}
+const TALK = ':talk'; // not a valid path in the list, so it cannot clash with a file
+
+function renderReader() {
+  const R = $('reader'), files = T().files;
+  if (current === TALK) return renderTalk(R);
+  const f = files.find(x => x.path === current);
+  if (!f) { R.innerHTML = `<div class="inner"><p class="muted">${files.length ? 'Choisis un fichier dans la liste.' : 'Les deux révisions sont identiques.'}</p></div>`; return; }
+  const draft = shownPath === f.path && $('noteText') ? $('noteText').value : '';
+  const top = shownPath === f.path ? R.scrollTop : 0;
+  const { loose } = placeComments(f);
+  const status = { A: 'nouveau', D: 'supprimé', R: 'déplacé', M: 'modifié', T: 'modifié' }[f.status];
+  const api = [...f.api.changed, ...f.api.removed, ...(f.status === 'A' ? [] : f.api.added)];
+  R.innerHTML = `<div class="inner"><div class="top"><div style="min-width:0"><h2>${esc(base(f.path))}</h2>
+      <div class="muted" style="word-break:break-all">${esc(dir(f.path))} · ${status} · ${nums(f)}${f.module ? ` · <button class="lnk" id="toModule">${esc(f.module)}</button>` : ''}</div></div>
+      <button class="btn ${isSeen(f) ? '' : 'primary'}" id="toggleSeen" style="flex-shrink:0" title="Touche V">${isSeen(f) ? 'Marquer non lu' : 'Lu, suivant'}</button></div>
+    ${f.oldPath ? `<div class="muted">Avant : <code>${esc(f.oldPath)}</code></div>` : ''}
+    <h3>${LEVEL_FR[f.level]}, parce que</h3>
+    <ul class="reasons" style="margin-top:0">${f.reasons.map(r => `<li class="${r.level}">${code(r.text)}</li>`).join('')}</ul>
+    ${api.length ? `<h3>Signatures publiques</h3>${api.slice(0, 20).map(a => `${a.before ? `<div class="sig d">− ${esc(a.before)}</div>` : ''}${a.after ? `<div class="sig a">+ ${esc(a.after)}</div>` : ''}`).join('')}${api.length > 20 ? `<p class="muted">et ${api.length - 20} de plus</p>` : ''}` : ''}
+    ${f.usedBy.length ? `<details class="users"><summary>Utilisé par ${pl(f.usedBy.length, 'fichier')}${f.outside ? `, dont ${f.outside} hors du diff` : ''}</summary><ul>${f.usedBy.map(u => `<li>${files.some(x => x.path === u) ? `<button class="lnk" data-go="${esc(u)}">${esc(base(u))}</button>` : esc(base(u))} <span style="color:var(--ink-3)">${esc(dir(u).replace(/^.*\/(kotlin|java)\//, ''))}</span></li>`).join('')}</ul></details>` : ''}
+    ${f.tests.length ? `<h3>Tests du diff qui l'utilisent</h3>${f.tests.map(u => `<div><button class="lnk" data-go="${esc(u)}">${esc(base(u))}</button></div>`).join('')}` : ''}
+    <h3>Diff</h3>${hunksHtml(f, f.module)}
+    ${notesBlock('file', f.path, loose)}</div>`;
+  shownPath = f.path;
+  R.scrollTop = top;
+  $('noteText').value = draft;
+  $('toggleSeen').onclick = () => toggleSeen(f);
+  if ($('toModule')) $('toModule').onclick = () => { setMode(boardMode); if (boardMode === 'comp') drill = []; select({ type: 'node', id: f.module }); };
+  R.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => openFile(b.dataset.go)));
+  wireComments(R, { type: 'file', node: f.module, id: f.path });
+}
+function renderTalk(R) {
+  const e = elsewhere();
+  shownPath = TALK;
+  R.innerHTML = `<div class="inner"><h2>${D.pr ? 'Discussion' : 'Autres commentaires'}</h2>
+    ${D.pr ? `<div class="muted">${esc(D.pr.title)}</div>` : ''}
+    ${e.talk.length ? `<div style="margin-top:14px">${e.talk.map(c => `<div class="thread">${message(c)}${c.url ? `<div class="meta"><a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">Voir sur GitHub</a></div>` : ''}</div>`).join('')}</div>` : ''}
+    ${e.threads.length || e.notes.length ? `<h3>Sur des fichiers absents de ce diff</h3>${e.threads.map(t => threadCard(t, `<code>${esc(t.path)}</code>`)).join('')}<div class="notes">${e.notes.map(n => `<div class="anchor"><code>${esc(n.target.file || n.target.id)}</code></div>${noteCard(n)}`).join('')}</div>` : ''}</div>`;
+  R.scrollTop = 0;
+  wireComments(R, null);
+}
+function openFile(path) {
+  if (lineDraft && lineDraft.file !== path) lineDraft = null;
+  current = path;
+  const f = T().files.find(x => x.path === path);
+  if (f) opened[f.level] = true;
+  if (mode !== 'triage') return setMode('triage');
+  renderTriage();
+  $('list').querySelector('.frow.on')?.scrollIntoView({ block: 'nearest' });
+}
+function toggleSeen(f) {
+  if (isSeen(f)) return markSeen([f], false);
+  // Next unread file, looking first at what must be read.
+  const files = T().files, i = files.indexOf(f);
+  const next = [...files.slice(i + 1), ...files.slice(0, i)].filter(x => x.level !== 'mechanical' && !isSeen(x)).sort((a, b) => (b.level === 'read') - (a.level === 'read'))[0];
+  if (next) current = next.path;
+  markSeen([f], true);
+  if (next) openFile(next.path); else toast('Tout est lu');
+}
+function step(d) {
+  const vis = T().files.filter(f => opened[f.level]);
+  if (!vis.length) return;
+  const i = vis.findIndex(f => f.path === current);
+  openFile(vis[Math.max(0, Math.min(vis.length - 1, i + d))].path);
+}
 // ---------- interaction ----------
 function markNarrow() { const st = $('stage'); st.classList.toggle('narrow', st.clientWidth < 1000); }
 function applyView() {
@@ -1525,7 +1809,7 @@ function initPanZoom() {
   // Keyboard: space to pan, arrows to move, +/- to zoom, 0 = 100 %, Shift+1 = everything.
   const typing = () => /^(TEXTAREA|INPUT|SELECT)$/.test(document.activeElement.tagName);
   addEventListener('keydown', ev => {
-    if (typing()) return;
+    if (typing() || mode === 'triage') return;
     if (ev.code === 'Space') { if (!spaceDown) { spaceDown = true; svg.classList.add('space'); } ev.preventDefault(); return; }
     const step = ev.shiftKey ? 400 : 120;
     const moves = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] };
@@ -1630,43 +1914,58 @@ function fit(animated) {
   if (animated) animateTo(target); else { view = target; applyView(); }
 }
 
+const inlineCode = s => (s.includes('`') ? `\`\` ${s} \`\`` : `\`${s}\``);
 function notesMarkdown() {
-  const list = S.notes.filter(n => n.status !== 'resolved');
+  const list = S.notes.filter(n => mine(n) && n.status !== 'resolved');
   if (!list.length) return '';
-  let md = `# Commentaires d'architecture — ${D.repoName} (${D.fromInfo.label} → ${D.toInfo.label})\n\n`;
-  md += `Les modules sont des packages Kotlin sous \`${D.root}\`. Traite chaque point, puis relance archdiff pour vérifier.\n\n`;
+  let md = `# Commentaires de review — ${D.repoName} (${D.fromInfo.label} → ${D.toInfo.label})\n\n`;
+  md += `${isGradle() ? 'Les modules sont les modules Gradle du projet.' : `Les modules sont des packages Kotlin sous \`${D.root}\`.`} Traite chaque point, puis relance archdiff pour vérifier.\n\n`;
   for (const n of list) {
-    if (n.target.type === 'edge') {
-      const e = D.edges[n.target.id];
-      md += `- **Dépendance \`${e ? e.from + ' → ' + e.to : n.target.id}\`** : ${n.text}\n`;
-      if (e) { const files = [...new Set(e.refs.map(r => r.file))]; md += files.map(f => `  - vient de \`${f}\``).join('\n') + '\n'; }
-    } else if (n.target.type === 'line') {
-      md += `- **\`${n.target.file}\` ligne ${n.target.line}${n.target.side === 'old' ? ' (ligne supprimée)' : ''}** (\`${(n.target.code || '').trim()}\`) : ${n.text}\n`;
-    } else if (n.target.type === 'member') {
-      md += `- **\`${n.target.label}\`** (\`${n.target.file}\`, ligne ${n.target.line}, \`${n.target.signature}\`) : ${n.text}\n`;
-    } else md += `- **Module \`${n.target.id}\`** : ${n.text}\n`;
+    const t = n.target, e = t.type === 'edge' ? D.edges[t.id] : null;
+    let line = t.line;
+    if (t.type === 'line') { const f = T().files.find(x => x.path === t.file || x.oldPath === t.file); line = (f && anchorOf(f, t)) ?? t.line; }
+    const where = t.type === 'edge' ? `Dépendance \`${t.id.replace('->', ' → ')}\``
+      : t.type === 'line' ? `\`${t.file}\` ligne ${line}${t.side === 'old' ? ' (ancienne version)' : ''}`
+      : t.type === 'member' ? `\`${t.label}\` (\`${t.file}\` ligne ${t.line}, \`${t.signature}\`)`
+      : t.type === 'class' ? `Classe \`${t.cls}\`` : t.type === 'file' ? `Fichier \`${t.id}\`` : `Module \`${t.id}\``;
+    // GitHub text is quoted, so it cannot pose as the reviewer's own words.
+    md += `- **${where}** : ${n.github ? `commentaire GitHub transmis par le relecteur\n${n.text.split('\n').map(l => `  > ${l}`).join('\n')}` : n.text.split('\n').join('\n  ')}\n`;
+    if (t.type === 'line' && t.code) md += `  - code visé : ${inlineCode(t.code.trim())}\n`;
+    if (e) md += [...new Set(e.refs.map(r => r.file))].map(f => `  - vient de \`${f}\`\n`).join('');
   }
   return md;
 }
+
+let boardMode = 'comp'; // the diagram to come back to
+let setMode = () => {};
 
 async function boot() {
   try { await load(); } catch (e) { document.body.innerHTML = `<div id="err">Impossible de charger le diff : ${esc(e.message)}</div>`; return; }
   const hadPositions = Object.keys(S.positions).length > 0;
   const st = D.stats;
-  try { mode = localStorage.getItem('archdiff:mode') || 'comp'; } catch {}
+  try { boardMode = localStorage.getItem('archdiff:mode') === 'graph' ? 'graph' : 'comp'; } catch {}
   try { collapseArrows = localStorage.getItem('archdiff:collapse') === '1'; } catch {}
   const hasChanges = !!(st.nodesAdded || st.nodesRemoved || st.edgesAdded || st.edgesRemoved || D.violations.length || Object.values(D.nodes).some(n => n.status !== 'unchanged'));
-  onlyChanges = mode === 'graph' && hasChanges;
+  onlyChanges = hasChanges;
   impact = hasChanges;
-  const syncCheck = () => { $('onlyChanges').checked = mode === 'comp' ? impact : onlyChanges; $('onlyLabel').textContent = mode === 'comp' ? 'Impact seulement' : 'Changements seulement'; };
+  const syncCheck = () => { $('onlyChanges').checked = boardMode === 'comp' ? impact : onlyChanges; $('onlyLabel').textContent = boardMode === 'comp' ? 'Impact seulement' : 'Changements seulement'; };
   syncCheck();
   const syncTools = () => {
-    $('modeComp').classList.toggle('on', mode === 'comp'); $('modeGraph').classList.toggle('on', mode === 'graph');
+    $('triage').hidden = mode !== 'triage';
+    document.querySelectorAll('[data-board]').forEach(x => { x.hidden = mode === 'triage'; });
+    if (mode === 'triage') document.body.classList.remove('full-review');
+    $('modeTriage').classList.toggle('on', mode === 'triage'); $('modeComp').classList.toggle('on', mode === 'comp'); $('modeGraph').classList.toggle('on', mode === 'graph');
     $('collapse').style.display = mode === 'comp' ? '' : 'none'; $('collapse').classList.toggle('on', collapseArrows);
     $('relayout').title = mode === 'comp' ? 'Remettre les boîtes à leur place automatique' : 'Replacer les modules par couche';
     document.querySelector('.hint').textContent = (mode === 'comp' ? 'Double-clic : ouvrir · Échap : remonter · ' : 'Clic : détails · ') + 'Espace + glisser : se déplacer · Pincer : zoomer · Shift+1 : tout voir';
   };
-  const setMode = m => { mode = m; try { localStorage.setItem('archdiff:mode', m); } catch {} drill = []; selected = null; syncTools(); syncCheck(); render(); requestAnimationFrame(fit); };
+  setMode = m => {
+    mode = m;
+    if (m !== 'triage') { boardMode = m; try { localStorage.setItem('archdiff:mode', m); } catch {} }
+    drill = []; selected = null; syncTools(); syncCheck(); render();
+    if (m !== 'triage') requestAnimationFrame(() => fit());
+  };
+  $('modeTriage').onclick = () => setMode('triage');
   $('modeComp').onclick = () => setMode('comp');
   $('modeGraph').onclick = () => setMode('graph');
   $('collapse').onclick = () => { collapseArrows = !collapseArrows; try { localStorage.setItem('archdiff:collapse', collapseArrows ? '1' : '0'); } catch {} syncTools(); drawCompLinks(); };
@@ -1674,8 +1973,9 @@ async function boot() {
   autoLayout(false);
   if (!hadPositions) save();
   initPanZoom();
-  render();
-  requestAnimationFrame(fit);
+  loadSeen();
+  current = (T().files.find(f => f.level === 'read' && !isSeen(f)) || T().files[0])?.path || null;
+  setMode('triage');
   $('fit').onclick = () => fit(true);
   $('relayout').onclick = () => { if (mode === 'comp') S.cpos = {}; else autoLayout(true); save(); render(); fit(); };
   $('onlyChanges').onchange = ev => { if (mode === 'comp') impact = ev.target.checked; else onlyChanges = ev.target.checked; render(); requestAnimationFrame(fit); };
@@ -1687,6 +1987,12 @@ async function boot() {
   };
   addEventListener('keydown', ev => {
     if (document.activeElement.tagName === 'TEXTAREA') return;
+    if (mode === 'triage') {
+      if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+      const f = T().files.find(x => x.path === current);
+      if (ev.key === 'j') step(1); else if (ev.key === 'k') step(-1); else if (ev.key === 'v' && f) toggleSeen(f);
+      return;
+    }
     if (ev.key === 'Escape' || ev.key === 'Backspace') {
       if (mode === 'comp' && drill.length && !(ev.key === 'Escape' && selected && drill[0] !== 'comp')) { ev.preventDefault(); goUp(); }
       else if (blastPin) { blastPin = null; render(); }
