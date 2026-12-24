@@ -1,0 +1,2006 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Archdiff</title>
+<style>
+:root {
+  --bg: #f4f3ef; --canvas: #fbfaf7; --grid: #e7e4dc; --panel: #ffffff; --line: #dcd8ce;
+  --ink: #1d1c1a; --ink-2: #5d5a53; --ink-3: #8f8b82;
+  --node: #ffffff; --node-ink: #1d1c1a;
+  --edge: #b9b4a8; --added: #1f8a4c; --added-bg: #e3f4ea; --removed: #c2392b; --removed-bg: #fbe6e3;
+  --changed: #b7791f; --changed-bg: #fdf1dc; --warn: #d1361f; --note: #6b4fd8; --note-bg: #ece7fd;
+  --focus: #2f5fd0;
+  --l0: #2f5fd0; --l1: #8a4fd8; --l2: #1f8a7a; --l3: #c06a1b; --l4: #b23a6e; --l5: #5f7a1f; --l6: #4a6680;
+  --shadow: 0 1px 2px rgba(0,0,0,.06), 0 4px 14px rgba(0,0,0,.06);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #141413; --canvas: #191918; --grid: #252523; --panel: #1f1f1d; --line: #34332f;
+    --ink: #edebe5; --ink-2: #b2aea4; --ink-3: #7d7a72;
+    --node: #232321; --node-ink: #edebe5; --edge: #55524b;
+    --added: #4cc27f; --added-bg: #183424; --removed: #ef6b5b; --removed-bg: #3b1d19;
+    --changed: #e3a94a; --changed-bg: #3a2c14; --warn: #ff6a52; --note: #a48cff; --note-bg: #2a2342; --focus: #7aa0ff;
+    --l0: #7aa0ff; --l1: #b48cff; --l2: #4cc2b0; --l3: #f0a05a; --l4: #f07aa8; --l5: #a8c85a; --l6: #8fb0cc;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 4px 14px rgba(0,0,0,.3);
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #141413; --canvas: #191918; --grid: #252523; --panel: #1f1f1d; --line: #34332f;
+  --ink: #edebe5; --ink-2: #b2aea4; --ink-3: #7d7a72;
+  --node: #232321; --node-ink: #edebe5; --edge: #55524b;
+  --added: #4cc27f; --added-bg: #183424; --removed: #ef6b5b; --removed-bg: #3b1d19;
+  --changed: #e3a94a; --changed-bg: #3a2c14; --warn: #ff6a52; --note: #a48cff; --note-bg: #2a2342; --focus: #7aa0ff;
+  --l0: #7aa0ff; --l1: #b48cff; --l2: #4cc2b0; --l3: #f0a05a; --l4: #f07aa8; --l5: #a8c85a; --l6: #8fb0cc;
+  --shadow: 0 1px 2px rgba(0,0,0,.4), 0 4px 14px rgba(0,0,0,.3);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--ink); font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; display: flex; flex-direction: column; overflow: hidden; }
+code, .mono { font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace; font-size: 12.5px; }
+button { font: inherit; color: inherit; cursor: pointer; }
+
+header { display: flex; align-items: center; gap: 16px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
+.brand { font-weight: 700; letter-spacing: -.01em; }
+.range { display: flex; align-items: center; gap: 8px; color: var(--ink-2); min-width: 0; }
+.rev { display: inline-flex; flex-direction: column; line-height: 1.2; min-width: 0; }
+.rev b { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; color: var(--ink); font-weight: 600; }
+.rev span { font-size: 12px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+.stats { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 12.5px; font-weight: 600; border: 1px solid transparent; }
+.chip.add { background: var(--added-bg); color: var(--added); }
+.chip.rem { background: var(--removed-bg); color: var(--removed); }
+.chip.chg { background: var(--changed-bg); color: var(--changed); }
+.chip.warn { background: var(--removed-bg); color: var(--warn); }
+.chip.note { background: var(--note-bg); color: var(--note); }
+.spacer { flex: 1; }
+.tools { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.btn { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 5px 10px; font-size: 13px; }
+.btn:hover { border-color: var(--ink-3); }
+.btn.primary { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+label.toggle { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: var(--ink-2); cursor: pointer; user-select: none; }
+
+main { flex: 1; display: flex; min-height: 0; }
+#stage { flex: 1; position: relative; background: var(--canvas); overflow: hidden; touch-action: none; }
+#stage svg { width: 100%; height: 100%; display: block; cursor: grab; }
+#stage svg.panning { cursor: grabbing; }
+.legend { position: absolute; left: 12px; bottom: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font-size: 12px; color: var(--ink-2); display: flex; gap: 12px; flex-wrap: wrap; box-shadow: var(--shadow); max-width: calc(100% - 24px); }
+.legend i { display: inline-block; width: 18px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 5px; }
+.hint { position: absolute; right: 12px; top: 10px; font-size: 12px; color: var(--ink-3); }
+
+.node { cursor: pointer; }
+.node rect.box { fill: var(--node); stroke: var(--line); stroke-width: 1.2; }
+.node.added rect.box { stroke: var(--added); stroke-width: 2; fill: var(--added-bg); }
+.node.removed rect.box { stroke: var(--removed); stroke-width: 2; stroke-dasharray: 5 4; fill: var(--removed-bg); }
+.node.removed text { text-decoration: line-through; opacity: .75; }
+.node.changed rect.box { stroke: var(--changed); stroke-width: 1.6; }
+.node .label { fill: var(--node-ink); font-size: 13px; font-weight: 600; }
+.node .sub { fill: var(--ink-3); font-size: 11px; }
+.node.selected rect.box { stroke: var(--focus); stroke-width: 2.5; }
+.node.dim, .edge.dim { opacity: .14; }
+.node.dragging { cursor: grabbing; }
+.badge circle { fill: var(--note); }
+.badge text { fill: #fff; font-size: 10.5px; font-weight: 700; text-anchor: middle; }
+.warnbadge circle { fill: var(--warn); }
+.warnbadge text { fill: #fff; font-size: 11px; font-weight: 800; text-anchor: middle; }
+
+.edge path.vis { fill: none; stroke: var(--edge); stroke-width: 1.3; }
+.edge path.hit { fill: none; stroke: transparent; stroke-width: 12; cursor: pointer; }
+.edge.added path.vis { stroke: var(--added); stroke-width: 2.2; }
+.edge.removed path.vis { stroke: var(--removed); stroke-width: 2; stroke-dasharray: 6 5; }
+.edge.violation path.vis { stroke: var(--warn); stroke-width: 3; }
+.edge.selected path.vis { stroke: var(--focus); stroke-width: 3; }
+.edge:hover path.vis { stroke-width: 3; }
+.layer-title { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; fill: var(--ink-3); }
+
+aside { width: 360px; max-width: 42vw; border-left: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+aside .scroll { overflow: auto; padding: 16px; flex: 1; }
+aside h2 { margin: 0 0 2px; font-size: 16px; letter-spacing: -.01em; word-break: break-word; }
+aside h3 { margin: 18px 0 6px; font-size: 11.5px; text-transform: uppercase; letter-spacing: .07em; color: var(--ink-3); }
+aside .muted { color: var(--ink-3); font-size: 13px; }
+aside ul { margin: 0; padding: 0; list-style: none; }
+aside li { padding: 3px 0; font-size: 13px; word-break: break-word; }
+aside li.dep { cursor: pointer; display: flex; gap: 6px; align-items: baseline; }
+aside li.dep:hover { color: var(--focus); }
+.tag { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 4px; white-space: nowrap; flex-shrink: 0; }
+.tag.added { background: var(--added-bg); color: var(--added); }
+.tag.removed { background: var(--removed-bg); color: var(--removed); }
+.tag.changed { background: var(--changed-bg); color: var(--changed); }
+.tag.violation { background: var(--removed-bg); color: var(--warn); }
+.alert { background: var(--removed-bg); color: var(--warn); border-radius: 8px; padding: 8px 10px; font-size: 13px; margin-top: 10px; }
+.notes .note { border: 1px solid var(--line); border-left: 3px solid var(--note); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+.notes .note.resolved { border-left-color: var(--ink-3); opacity: .6; }
+.notes .note p { margin: 0 0 6px; white-space: pre-wrap; font-size: 13.5px; }
+.notes .note .meta { display: flex; gap: 8px; font-size: 12px; color: var(--ink-3); align-items: center; }
+.notes .note .meta button { border: none; background: none; padding: 0; color: var(--ink-2); text-decoration: underline; font-size: 12px; }
+textarea { width: 100%; min-height: 70px; resize: vertical; font: inherit; font-size: 13.5px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--canvas); color: var(--ink); }
+textarea:focus { outline: 2px solid var(--note); outline-offset: -1px; }
+.row { display: flex; gap: 8px; margin-top: 6px; justify-content: flex-end; }
+.empty-state { padding: 24px 16px; color: var(--ink-2); }
+.empty-state p { margin: 0 0 10px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { border: none; background: var(--panel); padding: 5px 10px; font-size: 13px; color: var(--ink-2); }
+.seg button.on { background: var(--ink); color: var(--panel); }
+.btn.on { background: var(--note-bg); border-color: var(--note); color: var(--note); }
+.crumbs { position: absolute; left: 12px; top: 10px; z-index: 2; display: flex; gap: 4px; align-items: center; font-size: 13px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; box-shadow: var(--shadow); max-width: calc(100% - 24px); overflow: hidden; }
+.crumbs:empty { display: none; }
+#stage.narrow .hint { display: none; }
+.crumbs button { border: none; background: none; padding: 2px 6px; border-radius: 5px; color: var(--ink-2); white-space: nowrap; }
+.crumbs button:hover { background: var(--canvas); color: var(--ink); }
+.crumbs button.cur { color: var(--ink); font-weight: 700; cursor: default; }
+.crumbs span { color: var(--ink-3); }
+.frame rect.fr { stroke-width: 1.5; }
+.frame .ftitle { font-size: 15px; font-style: italic; font-weight: 600; }
+.frame .fhit { fill: transparent; cursor: zoom-in; }
+.comp { cursor: pointer; }
+.comp rect.cb { stroke-width: 1.4; }
+.comp.added rect.cb { stroke: var(--added) !important; stroke-width: 2.4; }
+.comp.removed rect.cb { stroke: var(--removed) !important; stroke-dasharray: 6 4; stroke-width: 2; }
+.comp.removed { opacity: .7; }
+.comp.selected rect.cb { stroke: var(--focus) !important; stroke-width: 3; }
+.comp.dim { opacity: .18; }
+.comp.ctx { opacity: .62; }
+.comp.ctx rect.cb { stroke-dasharray: 3 3; }
+.fold { font-size: 12.5px; font-weight: 600; fill: var(--ink-2); cursor: pointer; }
+.fold:hover { fill: var(--focus); text-decoration: underline; }
+.crumbs .imp { margin-left: 8px; padding-left: 10px; border-left: 1px solid var(--line); color: var(--ink-3); white-space: nowrap; font-size: 12px; }
+.gradle-info { margin-top: 10px; font-size: 13px; color: var(--ink-2); background: var(--canvas); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.comp .ct { font-size: 14px; font-weight: 700; fill: var(--ink); text-anchor: middle; }
+.comp .ck { font-size: 10.5px; fill: var(--ink-3); text-anchor: middle; }
+.comp .lvl { font-size: 10.5px; fill: var(--ink-3); font-weight: 700; }
+.comp .cnt { font-size: 10.5px; font-weight: 700; text-anchor: end; }
+.comp .sep { stroke-width: 1; }
+.ln { font-size: 12px; fill: var(--ink-2); text-anchor: middle; }
+.ln.k-fun { font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; }
+.ln.added { fill: var(--added); font-weight: 700; }
+.ln.removed { fill: var(--removed); text-decoration: line-through; }
+.ln.signature, .ln.body, .ln.changed { fill: var(--changed); font-weight: 700; }
+.ln.more { fill: var(--ink-3); font-style: italic; }
+.ln.clickable { cursor: pointer; }
+.ln.clickable:hover { text-decoration: underline; }
+.agg text { font-size: 12px; font-weight: 700; fill: var(--ink-2); }
+.aside-wide { width: min(760px, 58vw); max-width: 58vw; }
+.review-sum { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 2px; }
+.cls { border: 1px solid var(--line); border-radius: 10px; margin: 10px 0; overflow: hidden; }
+.cls-head { padding: 8px 10px; background: var(--canvas); border-bottom: 1px solid var(--line); display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.cls-head .kind { font-size: 11.5px; color: var(--ink-3); }
+.cls-head .nm { font-weight: 700; font-family: ui-monospace, Menlo, monospace; font-size: 13px; word-break: break-all; }
+.cls-head .loc { margin-left: auto; font-size: 11.5px; color: var(--ink-3); font-family: ui-monospace, Menlo, monospace; }
+.cls .sigdiff { padding: 6px 10px; border-bottom: 1px solid var(--line); }
+.mem { display: flex; gap: 8px; align-items: baseline; padding: 6px 10px; border-top: 1px solid var(--line); cursor: pointer; }
+.cls .mem:first-of-type { border-top: none; }
+.mem:hover { background: var(--canvas); }
+.mem code { flex: 1; min-width: 0; word-break: break-word; }
+.mem .chev { color: var(--ink-3); font-size: 11px; width: 10px; flex-shrink: 0; }
+.mem.unchanged { color: var(--ink-3); cursor: default; }
+.mem.unchanged:hover { background: none; }
+.mem .nb { font-size: 11px; font-weight: 700; color: var(--note); background: var(--note-bg); border-radius: 999px; padding: 0 7px; flex-shrink: 0; }
+.mtag { font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 4px; white-space: nowrap; flex-shrink: 0; text-transform: uppercase; letter-spacing: .03em; }
+.mtag.added { background: var(--added-bg); color: var(--added); }
+.mtag.removed { background: var(--removed-bg); color: var(--removed); }
+.mtag.signature, .mtag.body { background: var(--changed-bg); color: var(--changed); }
+.mem-detail { padding: 4px 10px 10px 28px; border-top: 1px dashed var(--line); background: var(--panel); }
+.more { display: block; width: 100%; text-align: left; border: none; border-top: 1px solid var(--line); background: none; padding: 6px 10px; font-size: 12px; color: var(--ink-3); }
+.code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; line-height: 1.55; border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; margin: 6px 0; background: var(--canvas); }
+.code div { white-space: pre; padding: 0 10px 0 6px; min-width: max-content; }
+.code div::before { content: attr(data-s); display: inline-block; width: 14px; color: var(--ink-3); user-select: none; }
+.code .add { background: var(--added-bg); }
+.code .add::before { color: var(--added); }
+.code .del { background: var(--removed-bg); }
+.code .del::before { color: var(--removed); }
+.code .gap { color: var(--ink-3); font-style: italic; }
+.mini-notes .note { margin: 6px 0; }
+.mini-notes textarea { min-height: 52px; }
+.rev-head { display: flex; align-items: center; justify-content: space-between; margin-top: 18px; }
+.rev-head h3 { margin: 0; }
+.btn.small { padding: 3px 9px; font-size: 12px; }
+.tabs { display: flex; gap: 4px; margin: 8px 0 10px; border-bottom: 1px solid var(--line); }
+.tabs button { border: none; background: none; padding: 6px 10px; font-size: 13px; color: var(--ink-2); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tabs button.on { color: var(--ink); font-weight: 700; border-bottom-color: var(--ink); }
+.tabs .a, .fstat .a { color: var(--added); font-weight: 700; }
+.tabs .d, .fstat .d { color: var(--removed); font-weight: 700; }
+.tabs .m { color: var(--changed); font-weight: 700; }
+.file { border: 1px solid var(--line); border-radius: 10px; margin: 10px 0; overflow: hidden; }
+.file-head { display: flex; gap: 8px; align-items: center; width: 100%; text-align: left; border: none; background: var(--canvas); padding: 8px 10px; font-size: 13px; position: sticky; top: 0; z-index: 1; }
+.file-head .chev { color: var(--ink-3); font-size: 11px; width: 10px; }
+.fname { flex: 1; min-width: 0; font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fdir { color: var(--ink-3); }
+.fstat { font-family: ui-monospace, Menlo, monospace; font-size: 12px; display: inline-flex; gap: 4px; align-items: center; flex-shrink: 0; }
+.bar { display: inline-flex; gap: 2px; margin-left: 4px; }
+.bar i { width: 8px; height: 8px; border-radius: 2px; background: var(--line); }
+.bar i.a { background: var(--added); }
+.bar i.d { background: var(--removed); }
+.diff { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; line-height: 1.6; overflow-x: auto; border-top: 1px solid var(--line); }
+.mem-detail .diff { border: 1px solid var(--line); border-radius: 8px; margin: 6px 0; }
+.dl { display: flex; min-width: max-content; }
+.dl .lno { width: 44px; flex-shrink: 0; text-align: right; padding: 0 8px 0 0; border: none; background: transparent; color: var(--ink-3); font: inherit; font-size: 11px; cursor: pointer; user-select: none; }
+.dl .lno:hover { color: var(--note); background: var(--note-bg); }
+.dl .sg { width: 16px; flex-shrink: 0; text-align: center; color: var(--ink-3); user-select: none; }
+.dl .cd { white-space: pre; padding-right: 16px; }
+.dl.add { background: var(--added-bg); }
+.dl.add .sg, .dl.add .lno { color: var(--added); }
+.dl.del { background: var(--removed-bg); }
+.dl.del .sg, .dl.del .lno { color: var(--removed); }
+.hunk { background: var(--note-bg); color: var(--ink-2); padding: 2px 10px; font-size: 11.5px; white-space: pre; }
+.lnote { padding: 6px 10px 8px 104px; background: var(--panel); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font-family: ui-sans-serif, system-ui, sans-serif; }
+.lnote .note { margin: 0; }
+.lnote textarea { min-height: 56px; }
+body.full-review #stage { display: none; }
+body.full-review aside { width: 100% !important; max-width: none !important; border-left: none; }
+body.full-review aside .scroll { max-width: 1100px; margin: 0 auto; width: 100%; }
+.navbox { position: absolute; right: 12px; bottom: 12px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; z-index: 2; }
+.mm-wrap { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 4px; }
+#minimap { display: block; cursor: pointer; touch-action: none; }
+.mm-view { fill: color-mix(in srgb, var(--focus) 10%, transparent); stroke: var(--focus); stroke-width: 1.5; pointer-events: none; }
+#stage.no-mm .mm-wrap { display: none; }
+.zbar { display: flex; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 3px; gap: 2px; }
+.zbar button { border: none; background: none; min-width: 30px; height: 30px; border-radius: 7px; font-size: 16px; color: var(--ink-2); padding: 0 6px; }
+.zbar button:hover { background: var(--canvas); color: var(--ink); }
+.zbar .zpct { font-size: 12.5px; font-variant-numeric: tabular-nums; min-width: 56px; }
+.zbar .znav { font-size: 12px; }
+.zsep { width: 1px; height: 18px; background: var(--line); margin: 0 2px; }
+#stage svg#svg.space, #stage svg#svg.space * { cursor: grab !important; }
+#stage svg#svg.panning, #stage svg#svg.panning * { cursor: grabbing !important; }
+.apipill rect { stroke-width: 1; }
+.apipill.breaking rect { fill: var(--removed-bg); stroke: var(--warn); }
+.apipill.breaking text { fill: var(--warn); }
+.apipill.additive rect { fill: var(--added-bg); stroke: var(--added); }
+.apipill.additive text { fill: var(--added); }
+.apipill.leaf rect { fill: var(--canvas); stroke: var(--ink-3); }
+.apipill.leaf text { fill: var(--ink-3); }
+.apipill text { font-size: 9.5px; font-weight: 800; text-anchor: middle; letter-spacing: .02em; }
+.mtag.api-breaking { background: var(--removed-bg); color: var(--warn); }
+.mtag.api-additive { background: var(--added-bg); color: var(--added); }
+.api-box { border: 1px solid var(--line); border-left: 4px solid var(--added); border-radius: 10px; padding: 10px 12px; margin-top: 14px; font-size: 13px; }
+.api-box.api-breaking { border-left-color: var(--warn); }
+.api-box.api-none { border-left-color: var(--ink-3); color: var(--ink-2); }
+.api-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 2px; }
+.api-items { margin-top: 8px !important; }
+.api-items li { padding: 6px 0 !important; border-top: 1px dashed var(--line); }
+.api-items .code { margin: 4px 0 0; }
+.api-users { margin-top: 8px; }
+.api-users > div { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.dchip { border: 1px solid var(--line); background: var(--canvas); border-radius: 999px; padding: 2px 9px; font-size: 12px; font-family: ui-monospace, Menlo, monospace; color: var(--ink-2); }
+.dchip.use { border-color: var(--warn); color: var(--warn); background: var(--removed-bg); }
+.dchip:hover { border-color: var(--focus); color: var(--focus); }
+svg.blasting .comp:not(.blast-src):not(.blast-use):not(.blast-1):not(.blast-2), svg.blasting .node:not(.blast-src):not(.blast-use):not(.blast-1):not(.blast-2) { opacity: .15; }
+svg.blasting .edge:not(.blast-edge) { opacity: .08; }
+svg.blasting .edge.blast-edge path.vis { stroke: var(--warn); stroke-width: 2.5; }
+.comp.blast-src rect.cb, .node.blast-src rect.box { stroke: var(--focus) !important; stroke-width: 3 !important; }
+.comp.blast-use rect.cb, .node.blast-use rect.box { stroke: var(--warn) !important; stroke-width: 2.5 !important; stroke-dasharray: none !important; }
+.comp.blast-1 rect.cb, .node.blast-1 rect.box { stroke: var(--changed) !important; stroke-width: 2 !important; }
+.comp.blast-2 rect.cb, .node.blast-2 rect.box { stroke: var(--changed) !important; stroke-dasharray: 4 3 !important; }
+svg.blasting .comp.ctx { opacity: 1; }
+.back { border: none; background: none; padding: 0; color: var(--ink-2); font-size: 13px; margin-bottom: 6px; }
+.back:hover { color: var(--focus); }
+.crumbline { font-size: 12.5px; margin-bottom: 2px; }
+.card-tags { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
+.card-diff { border: 1px solid var(--line); border-radius: 8px; margin: 6px 0 10px; }
+.ln-selbg { fill: var(--focus); opacity: .16; }
+.ln.ln-sel { fill: var(--focus) !important; font-weight: 800; }
+.ln.clickable { cursor: pointer; }
+.ln.clickable:hover { fill: var(--focus); text-decoration: underline; }
+.dl.flash { animation: flash 1.6s ease-out; }
+@keyframes flash { 0%, 30% { box-shadow: inset 4px 0 0 var(--focus); background: var(--note-bg); } 100% { box-shadow: none; } }
+.brand .ver { font-weight: 500; font-size: 11px; color: var(--ink-3); margin-left: 2px; }
+.toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: var(--ink); color: var(--panel); padding: 8px 14px; border-radius: 8px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 10; }
+.toast.on { opacity: 1; }
+#err { padding: 24px; color: var(--warn); }
+
+/* ---- triage ---- */
+[hidden] { display: none !important; }
+button:focus-visible, .frow:focus-visible, summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+#triage { flex: 1; display: flex; min-width: 0; min-height: 0; }
+#list { width: 420px; flex-shrink: 0; overflow: auto; border-right: 1px solid var(--line); background: var(--panel); }
+#triage .muted { color: var(--ink-3); font-size: 13px; }
+.summary { padding: 16px; border-bottom: 1px solid var(--line); }
+.summary .big { font-size: 20px; font-weight: 700; letter-spacing: -.015em; line-height: 1.25; }
+.tbar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; margin: 12px 0 6px; gap: 2px; }
+.tbar i { display: block; min-width: 3px; }
+.lv-read { background: var(--warn); } .lv-skim { background: var(--changed); } .lv-mechanical { background: var(--edge); }
+.keys { font-size: 12.5px; color: var(--ink-2); display: flex; gap: 14px; flex-wrap: wrap; }
+.keys i, .fname i.lv { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
+#list details > summary { position: sticky; top: 0; z-index: 1; background: var(--panel); padding: 10px 16px 6px; font-weight: 700; font-size: 13.5px; cursor: pointer; display: flex; gap: 8px; align-items: baseline; }
+#list details > summary::-webkit-details-marker { display: none; }
+#list details > summary::before { content: '▸'; color: var(--ink-3); font-size: 11px; }
+#list details[open] > summary::before { content: '▾'; }
+#list summary .muted { font-weight: 400; font-size: 12.5px; }
+.fgroup { padding: 8px 16px 2px; font-size: 12.5px; color: var(--ink-2); font-weight: 600; }
+.frow { display: grid; grid-template-columns: 20px 1fr auto; gap: 0 8px; padding: 7px 16px; cursor: pointer; border-left: 3px solid transparent; }
+.frow:hover, .frow.on { background: var(--bg); }
+.frow.on { border-left-color: var(--focus); }
+.frow input { margin: 3px 0 0; accent-color: var(--added); }
+.frow .nm { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.frow .why { grid-column: 2 / 4; font-size: 12.5px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.frow .num { font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.frow.seen .nm, .frow.seen .why { opacity: .5; }
+.plus { color: var(--added); } .minus { color: var(--removed); }
+#reader { flex: 1; overflow: auto; min-width: 0; background: var(--canvas); }
+#reader .inner { max-width: 1100px; padding: 18px 22px 60px; }
+#reader h2 { margin: 0; font-size: 18px; word-break: break-word; letter-spacing: -.01em; }
+#reader h3 { margin: 20px 0 6px; font-size: 13px; }
+#reader .diff { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); margin-top: 8px; }
+.top { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; }
+.reasons { margin: 0; padding: 0; list-style: none; }
+.reasons li { padding: 3px 0 3px 18px; position: relative; font-size: 13.5px; }
+.reasons li::before { content: ''; position: absolute; left: 2px; top: 10px; width: 8px; height: 8px; border-radius: 2px; background: var(--edge); }
+.reasons li.strong { font-weight: 600; } .reasons li.strong::before { background: var(--warn); }
+.reasons li.weak::before { background: var(--changed); }
+.sig { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; white-space: pre-wrap; word-break: break-word; padding: 2px 8px; border-radius: 4px; margin: 2px 0; }
+.sig.a { background: var(--added-bg); } .sig.d { background: var(--removed-bg); }
+.users { font-size: 13px; } .users summary { cursor: pointer; font-weight: 600; margin-top: 16px; } .users ul { margin: 6px 0 0; padding-left: 18px; }
+.lnk { border: none; background: none; padding: 0; color: var(--focus); text-align: left; }
+/* The comment stays in view when a long line makes the diff scroll sideways. */
+.lnote .hold { position: sticky; left: 104px; max-width: 640px; }
+.thread { border: 1px solid var(--line); border-left: 3px solid var(--focus); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; background: var(--panel); }
+.thread .msg + .msg { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.thread .who { font-size: 12.5px; color: var(--ink-3); } .thread .who b { color: var(--ink); }
+.thread p { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13.5px; }
+.thread .meta { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12.5px; margin-top: 8px; }
+.thread .meta a { color: var(--focus); }
+details.thread > summary { cursor: pointer; font-size: 13px; color: var(--ink-2); }
+.anchor { font-size: 12.5px; color: var(--ink-3); margin-bottom: 4px; overflow-wrap: anywhere; }
+.chip.gh { background: var(--bg); color: var(--focus); padding: 0 7px; }
+
+@media (max-width: 760px) {
+  #triage { flex-direction: column; } #list { width: 100%; height: 45%; border-right: none; border-bottom: 1px solid var(--line); }
+  #reader .inner { padding: 14px 16px 40px; } .lnote .hold { left: 10px; }
+  main { flex-direction: column; }
+  aside, .aside-wide { width: 100%; max-width: none; height: 46vh; border-left: none; border-top: 1px solid var(--line); }
+  body.full-review aside { height: auto; flex: 1; }
+  .lnote { padding-left: 10px; }
+  .dl .lno { width: 34px; }
+  header { padding: 8px 16px; gap: 10px; }
+  .rev span { max-width: 140px; }
+  .hint, .legend, .mm-wrap, .zbar .znav, .zbar .zsep, #mmToggle { display: none; }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">archdiff <span class="ver">v__ARCHDIFF_VERSION__</span></div>
+  <div class="range" id="range"></div>
+  <div class="stats" id="stats"></div>
+  <div class="spacer"></div>
+  <div class="tools">
+    <div class="seg" role="group" aria-label="Vue"><button id="modeTriage">À lire</button><button id="modeComp">Composants</button><button id="modeGraph">Graphe</button></div>
+    <button class="btn" data-board id="collapse" title="Une flèche par couche au lieu d'une par module">Regrouper les flèches</button>
+    <label class="toggle" data-board><input type="checkbox" id="onlyChanges"> <span id="onlyLabel">Changements seulement</span></label>
+    <button class="btn" data-board id="fit" title="Recadrer">Recadrer</button>
+    <button class="btn" data-board id="relayout" title="Replacer les modules par couche">Réorganiser</button>
+    <button class="btn primary" id="copyNotes" title="Copie les commentaires ouverts, prêts à donner à l'agent">Copier pour l'agent</button>
+  </div>
+</header>
+<main>
+  <section id="triage" hidden><div id="list"></div><div id="reader" tabindex="-1"></div></section>
+  <div id="stage" data-board>
+    <div class="crumbs" id="crumbs"></div>
+    <svg id="svg" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="var(--grid)"/></pattern>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--edge)"/></marker>
+        <marker id="arrow-added" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--added)"/></marker>
+        <marker id="arrow-removed" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--removed)"/></marker>
+        <marker id="arrow-warn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--warn)"/></marker>
+        <marker id="arrow-sel" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--focus)"/></marker>
+      </defs>
+      <rect id="gridbg" x="-50000" y="-50000" width="100000" height="100000" fill="url(#grid)"/>
+      <g id="world"><g id="layers"></g><g id="edges"></g><g id="nodes"></g></g>
+    </svg>
+    <div class="legend">
+      <span><i style="border-color:var(--added)"></i>nouvelle dépendance</span>
+      <span><i style="border-color:var(--removed);border-top-style:dashed"></i>supprimée</span>
+      <span><i style="border-color:var(--warn);border-top-width:3px"></i>règle violée ou cycle</span>
+      <span><i style="border-color:var(--edge)"></i>inchangée</span>
+    </div>
+    <div class="hint">Glisser : déplacer · Molette : zoom · Clic : détails et commentaires</div>
+    <div class="navbox">
+      <div class="mm-wrap"><svg id="minimap" width="200" height="130" viewBox="0 0 200 130"><g id="mmContent"></g><rect id="mmView" class="mm-view" x="0" y="0" width="0" height="0" rx="2"/></svg></div>
+      <div class="zbar">
+        <button id="zNav" class="znav" title="Mode de navigation">Auto</button>
+        <span class="zsep"></span>
+        <button id="mmToggle" title="Afficher / masquer la mini-carte">▣</button>
+        <button id="zFit" title="Tout afficher (Shift+1)">⤢</button>
+        <button id="zOut" title="Dézoomer (−)">−</button>
+        <button id="zPct" class="zpct" title="Revenir à 100 % (0)">100 %</button>
+        <button id="zIn" title="Zoomer (+)">+</button>
+      </div>
+    </div>
+  </div>
+  <aside data-board><div class="scroll" id="panel"></div></aside>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+'use strict';
+const EMBEDDED = /*__ARCHDIFF_DATA__*/null;
+const NODE_W = 190, NODE_H = 52;
+const LAYER_ORDER = ['android', 'app', 'ui', 'presentation', 'feature', 'domain', 'usecase', 'model', 'data', 'repository', 'network', 'di', 'util', 'core', 'common'];
+const svgNS = 'http://www.w3.org/2000/svg';
+const $ = id => document.getElementById(id);
+
+let D = null;             // diff
+let S = { positions: {}, notes: [] };  // persisted state
+let view = { x: 40, y: 40, k: 1 };
+let selected = null;      // {type:'node'|'edge', id}
+let onlyChanges = false;
+
+// ---------- data / persistence ----------
+async function load() {
+  if (EMBEDDED) {
+    D = EMBEDDED.diff;
+    S = EMBEDDED.state || S;
+    try { const local = JSON.parse(localStorage.getItem(storeKey()) || 'null'); if (local) S = local; } catch {}
+  } else {
+    const [d, s] = await Promise.all([fetch('api/diff').then(r => { if (!r.ok) return r.text().then(t => { throw new Error(t); }); return r.json(); }), fetch('api/state').then(r => r.json())]);
+    D = d; S = s;
+  }
+  S.positions ||= {}; S.notes ||= [];
+  // Each diff is sent once, with the triage; module reviews show the same lines.
+  const byPath = new Map(D.triage.files.map(f => [f.path, f]));
+  for (const n of Object.values(D.nodes)) if (n.review) for (const f of n.review.files) {
+    const t = byPath.get(f.file);
+    if (t) Object.assign(f, { hunks: t.hunks, truncated: t.truncated, level: t.level, oldPath: t.oldPath, codeOmitted: t.codeOmitted });
+  }
+}
+function storeKey() { return `archdiff:${D.repoName}:${D.root}:${D.depth}`; }
+let saveTimer = null;
+function save() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    if (EMBEDDED) { try { localStorage.setItem(storeKey(), JSON.stringify(S)); } catch {} return; }
+    fetch('api/state', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(S) })
+      .catch(() => toast('Enregistrement impossible'));
+  }, 250);
+}
+
+// ---------- layout ----------
+function nodeLabel(n) { return n.label != null ? n.label : n.id.includes('.') ? n.id.split('.').slice(1).join('.') : n.id; }
+const isGradle = () => D.mode === 'gradle';
+function layerRank(layer) {
+  const i = LAYER_ORDER.indexOf(layer);
+  return i === -1 ? LAYER_ORDER.length : i;
+}
+function layers() {
+  const set = [...new Set(Object.values(D.nodes).map(n => n.layer))];
+  return set.sort((a, b) => layerRank(a) - layerRank(b) || a.localeCompare(b));
+}
+function layerColor(layer) { return `var(--l${layers().indexOf(layer) % 7})`; }
+function autoLayout(force) {
+  const ls = layers();
+  const COL = NODE_W + 70, ROW = NODE_H + 26;
+  ls.forEach((layer, ci) => {
+    const ns = Object.values(D.nodes).filter(n => n.layer === layer).sort((a, b) => a.id.localeCompare(b.id));
+    ns.forEach((n, ri) => {
+      if (force || !S.positions[n.id]) S.positions[n.id] = { x: ci * COL, y: 40 + ri * ROW };
+    });
+  });
+}
+
+// ---------- helpers ----------
+// Notes taken on another pull request stay out of the way.
+const mine = n => !D.pr || !n.pr || n.pr === D.pr.number;
+// On its PR, a forwarded GitHub comment already shows as a thread.
+const visible = n => mine(n) && !(n.github && D.pr);
+const notesFor = (type, id) => S.notes.filter(n => visible(n) && n.target.type === type && n.target.id === id);
+const openNotes = (type, id) => notesFor(type, id).filter(n => n.status !== 'resolved');
+const violationsFor = edgeId => D.violations.filter(v => v.edge === edgeId || (v.edges || []).includes(edgeId));
+function visibleNode(n) {
+  if (!onlyChanges) return true;
+  if (n.status !== 'unchanged') return true;
+  return Object.values(D.edges).some(e => visibleEdge(e) && (e.from === n.id || e.to === n.id)) || openNotes('node', n.id).length > 0;
+}
+function visibleEdge(e) {
+  if (!onlyChanges) return true;
+  return e.status !== 'unchanged' || violationsFor(e.id).length > 0 || openNotes('edge', e.id).length > 0;
+}
+function el(tag, attrs = {}, parent) {
+  const x = document.createElementNS(svgNS, tag);
+  for (const [k, v] of Object.entries(attrs)) x.setAttribute(k, v);
+  if (parent) parent.appendChild(x);
+  return x;
+}
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 1800); }
+const STATUS_FR = { added: 'nouveau', removed: 'supprimé', changed: 'modifié', unchanged: 'inchangé' };
+const EDGE_FR = { added: 'nouvelle', removed: 'supprimée', unchanged: 'inchangée' };
+
+// Point where the segment from the box centre towards (tx,ty) leaves the box.
+function boxExit(cx, cy, tx, ty) {
+  const dx = tx - cx, dy = ty - cy;
+  if (!dx && !dy) return [cx, cy];
+  const sx = (NODE_W / 2 + 4) / Math.abs(dx || 1e-9), sy = (NODE_H / 2 + 4) / Math.abs(dy || 1e-9);
+  const s = Math.min(sx, sy);
+  return [cx + dx * s, cy + dy * s];
+}
+
+// ---------- render ----------
+function render() {
+  renderHeader();
+  // One of the two screens is empty at any time: their comment forms share ids.
+  if (mode === 'triage') { $('panel').innerHTML = ''; renderTriage(); return; }
+  $('reader').innerHTML = ''; shownPath = null;
+  applyAsideWidth();
+  if (mode === 'graph') { renderLinks(); renderNodes(); }
+  else renderComponents();
+  renderCrumbs();
+  applyView();
+  renderPanel();
+  requestAnimationFrame(renderMinimap);
+  // Always reset: a hover highlight must not survive a redraw (e.g. double-click into a module).
+  showBlast(blastPin);
+}
+
+function focusSet() {
+  const focus = selected && selected.type === 'node' ? selected.id : null;
+  const neighbours = new Set();
+  if (focus) { neighbours.add(focus); for (const e of Object.values(D.edges)) if (e.from === focus || e.to === focus) { neighbours.add(e.from); neighbours.add(e.to); } }
+  return { focus, neighbours };
+}
+
+// Layer titles + edges: cheap to redraw while a node is being dragged.
+function renderLinks() {
+  const gE = $('edges'), gL = $('layers');
+  gE.textContent = ''; gL.textContent = '';
+  const { focus } = focusSet();
+
+  for (const layer of layers()) {
+    const ns = Object.values(D.nodes).filter(n => n.layer === layer && visibleNode(n));
+    if (!ns.length) continue;
+    const xs = ns.map(n => S.positions[n.id].x), ys = ns.map(n => S.positions[n.id].y);
+    const t = el('text', { x: Math.min(...xs), y: Math.min(...ys) - 12, class: 'layer-title' }, gL);
+    t.textContent = layer;
+    t.setAttribute('fill', layerColor(layer));
+  }
+
+  // Unchanged edges first, so changes are drawn on top.
+  const edges = Object.values(D.edges).filter(visibleEdge)
+    .sort((a, b) => (b.status === 'unchanged') - (a.status === 'unchanged'));
+  for (const e of edges) {
+    const a = S.positions[e.from], b = S.positions[e.to];
+    if (!a || !b || !visibleNode(D.nodes[e.from]) || !visibleNode(D.nodes[e.to])) continue;
+    const ac = [a.x + NODE_W / 2, a.y + NODE_H / 2], bc = [b.x + NODE_W / 2, b.y + NODE_H / 2];
+    // Offset a bit perpendicular so A→B and B→A don't overlap.
+    const dx = bc[0] - ac[0], dy = bc[1] - ac[1], len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len * 6, ny = dx / len * 6;
+    const p1 = boxExit(ac[0], ac[1], bc[0], bc[1]), p2 = boxExit(bc[0], bc[1], ac[0], ac[1]);
+    const x1 = p1[0] + nx, y1 = p1[1] + ny, x2 = p2[0] + nx, y2 = p2[1] + ny;
+    const mx = (x1 + x2) / 2 + nx * 3, my = (y1 + y2) / 2 + ny * 3;
+    const d = `M${x1},${y1} Q${mx},${my} ${x2},${y2}`;
+    const viol = violationsFor(e.id).length > 0;
+    const isSel = selected && selected.type === 'edge' && selected.id === e.id;
+    const cls = ['edge', e.status, viol ? 'violation' : '', isSel ? 'selected' : '',
+      focus && e.from !== focus && e.to !== focus ? 'dim' : ''].join(' ');
+    const g = el('g', { class: cls }, gE);
+    const marker = isSel ? 'arrow-sel' : viol ? 'arrow-warn' : e.status === 'added' ? 'arrow-added' : e.status === 'removed' ? 'arrow-removed' : 'arrow';
+    el('path', { d, class: 'vis', 'marker-end': `url(#${marker})` }, g);
+    const hit = el('path', { d, class: 'hit' }, g);
+    const title = el('title', {}, hit); title.textContent = `${e.from} → ${e.to} (${e.weight || e.weightBefore} imports)`;
+    hit.addEventListener('click', ev => { ev.stopPropagation(); select({ type: 'edge', id: e.id }); });
+    const n = openNotes('edge', e.id).length;
+    if (viol || n) {
+      const bx = (x1 + 2 * mx + x2) / 4, by = (y1 + 2 * my + y2) / 4;
+      if (viol) { const w = el('g', { class: 'warnbadge', transform: `translate(${bx - (n ? 9 : 0)},${by})` }, g); el('circle', { r: 9 }, w); const t = el('text', { y: 4 }, w); t.textContent = '!'; w.addEventListener('click', ev => { ev.stopPropagation(); select({ type: 'edge', id: e.id }); }); w.style.cursor = 'pointer'; }
+      if (n) { const w = el('g', { class: 'badge', transform: `translate(${bx + (viol ? 11 : 0)},${by})` }, g); el('circle', { r: 9 }, w); const t = el('text', { y: 3.5 }, w); t.textContent = n; }
+    }
+  }
+
+}
+
+function renderNodes() {
+  const gN = $('nodes');
+  gN.textContent = '';
+  const { focus, neighbours } = focusSet();
+  for (const n of Object.values(D.nodes)) {
+    if (!visibleNode(n)) continue;
+    const p = S.positions[n.id];
+    const isSel = selected && selected.type === 'node' && selected.id === n.id;
+    const g = el('g', { class: `node ${n.status} ${isSel ? 'selected' : ''} ${focus && !neighbours.has(n.id) ? 'dim' : ''}`, transform: `translate(${p.x},${p.y})` }, gN);
+    g.dataset.id = n.id;
+    el('rect', { class: 'box', width: NODE_W, height: NODE_H, rx: 10 }, g);
+    el('rect', { x: 0, y: 10, width: 4, height: NODE_H - 20, rx: 2, fill: layerColor(n.layer) }, g);
+    const short = nodeLabel(n);
+    const label = el('text', { x: 14, y: 22, class: 'label' }, g);
+    label.textContent = short.length > 22 ? short.slice(0, 21) + '…' : short;
+    const sub = el('text', { x: 14, y: 39, class: 'sub' }, g);
+    const fa = n.filesAdded.length, fr = n.filesRemoved.length;
+    const rc = n.review && n.review.counts;
+    sub.textContent = `${n.files.length} fichier${n.files.length > 1 ? 's' : ''}` + (rc && (rc.added || rc.removed || rc.modified) ? `  ·  +${rc.added} ~${rc.modified} −${rc.removed}` : n.status !== 'unchanged' && n.status !== 'changed' ? `  · ${STATUS_FR[n.status]}` : '');
+    const tt = el('title', {}, g); tt.textContent = n.id;
+    if (n.status === 'changed') el('circle', { cx: NODE_W - 12, cy: 12, r: 4, fill: 'var(--changed)' }, g);
+    if (n.api) { apiPill(g, NODE_W - 58, 5, apiKind(n)); g.addEventListener('mouseenter', () => showBlast(n.id)); g.addEventListener('mouseleave', () => showBlast(blastPin)); }
+    const cnt = openNotes('node', n.id).length + S.notes.filter(x => mine(x) && x.status !== 'resolved' && ['member', 'line', 'file'].includes(x.target.type) && x.target.node === n.id).length;
+    if (cnt) { const b = el('g', { class: 'badge', transform: `translate(${NODE_W - 2},${NODE_H - 2})` }, g); el('circle', { r: 10 }, b); const t = el('text', { y: 3.5 }, b); t.textContent = cnt; }
+    attachDrag(g, n.id);
+  }
+}
+
+// ---------- component view (frames per layer, boxes listing their contents) ----------
+let mode = 'triage';         // 'triage' | 'comp' | 'graph'
+let drill = [];              // [] | ['layer', name] | ['comp', nodeId]
+let collapseArrows = false;
+let compRects = {};          // id -> {x, y, w, h} from the last render
+const BW = 232, LH = 17, HEAD = 44, PAD = 10, FPAD = 26, GAP = 34, MAXROW = 1500, CTX_H = 40;
+let impact = false;               // root view: only what the branch touches, plus direct neighbours
+const expandedFrames = new Set(); // frames the user unfolded in impact view
+
+/** core = modules the diff touches; ctx = their direct neighbours (shown compact, for context). */
+let impactCache = null;
+function impactSets() {
+  if (impactCache) return impactCache;
+  const core = new Set();
+  for (const n of Object.values(D.nodes)) if (n.status !== 'unchanged' || (n.review && n.review.files.length)) core.add(n.id);
+  const viol = new Set(D.violations.flatMap(v => v.edges || [v.edge]));
+  for (const e of Object.values(D.edges)) if (e.status !== 'unchanged' || viol.has(e.id)) { core.add(e.from); core.add(e.to); }
+  const ctx = new Set();
+  for (const e of Object.values(D.edges)) {
+    if (e.status === 'removed') continue;
+    if (core.has(e.from) && !core.has(e.to)) ctx.add(e.to);
+    if (core.has(e.to) && !core.has(e.from)) ctx.add(e.from);
+  }
+  return (impactCache = { core, ctx });
+}
+
+let levelCache = null;
+function levels() {
+  if (levelCache) return levelCache;
+  const ids = Object.keys(D.nodes);
+  const out = Object.fromEntries(ids.map(i => [i, []]));
+  for (const e of Object.values(D.edges)) if (e.status !== 'removed') out[e.from].push(e.to);
+  // Tarjan SCC, then longest path to a sink: level 0 = depends on no other module.
+  let idx = 0; const index = {}, low = {}, on = {}, st = [], comp = {}; const comps = [];
+  const strong = v => {
+    index[v] = low[v] = idx++; st.push(v); on[v] = true;
+    for (const w of out[v]) {
+      if (index[w] === undefined) { strong(w); low[v] = Math.min(low[v], low[w]); }
+      else if (on[w]) low[v] = Math.min(low[v], index[w]);
+    }
+    if (low[v] === index[v]) { const c = []; let w; do { w = st.pop(); on[w] = false; comp[w] = comps.length; c.push(w); } while (w !== v); comps.push(c); }
+  };
+  ids.forEach(v => { if (index[v] === undefined) strong(v); });
+  const memo = {};
+  const lv = c => {
+    if (memo[c] !== undefined) return memo[c];
+    memo[c] = 0; let m = -1;
+    for (const v of comps[c]) for (const w of out[v]) if (comp[w] !== c) m = Math.max(m, lv(comp[w]));
+    return (memo[c] = m + 1);
+  };
+  levelCache = Object.fromEntries(ids.map(i => [i, lv(comp[i])]));
+  return levelCache;
+}
+
+/** Lines shown inside a component box: its classes, and its top-level functions. */
+function compLines(n) {
+  const lines = [];
+  for (const c of n.outline || []) {
+    if (c.kind === 'file') for (const m of c.members) lines.push({ text: m.kind === 'fun' ? m.name + '()' : m.name, status: m.status, kind: m.kind, ref: { cls: c.key, name: m.name, kind: m.kind } });
+    else if (!c.name.includes('.')) lines.push({ text: c.name, status: c.status, kind: 'class', ref: { cls: c.key, kind: 'class' } });
+  }
+  return lines;
+}
+/** Lines inside a class box (drill-down into one component). */
+function classLines(c) {
+  return c.members.map(m => ({ text: m.kind === 'fun' ? m.name + '()' : m.name, status: m.status, kind: m.kind, member: m, ref: { cls: c.key, name: m.name, kind: m.kind } }));
+}
+const trunc = (t, n = 30) => t.length > n ? t.slice(0, n - 1) + '…' : t;
+const statusShort = st => st === 'signature' || st === 'body' ? 'changed' : st;
+
+/** Does a box line point at the member or class shown in the panel? Box ids: module id, or "module::classKey" in class view. */
+function refSelected(boxId, ref) {
+  if (!selected || (selected.type !== 'member' && selected.type !== 'class')) return false;
+  const nodeId = boxId.split('::')[0];
+  if (selected.node !== nodeId || selected.cls !== ref.cls) return false;
+  return selected.type === 'class' ? ref.kind === 'class' : ref.name === selected.name && ref.kind === selected.kind;
+}
+function openRef(nodeId, ref) {
+  if (ref.toggle) { expandedFrames.has(ref.toggle) ? expandedFrames.delete(ref.toggle) : expandedFrames.add(ref.toggle); render(); return; }
+  if (ref.kind === 'class') select({ type: 'class', node: nodeId, cls: ref.cls });
+  else select({ type: 'member', node: nodeId, cls: ref.cls, name: ref.name, kind: ref.kind });
+}
+
+/** Small "API" pill: red when the public API breaks, green when it only grows. */
+function apiPill(parent, x, y, kind) {
+  const p = el('g', { class: `apipill ${kind}`, transform: `translate(${x},${y})` }, parent);
+  const label = { breaking: 'API ⚠', additive: 'API +', leaf: 'API' }[kind];
+  el('rect', { width: kind === 'breaking' ? 40 : kind === 'leaf' ? 26 : 34, height: 13, rx: 3 }, p);
+  const t = el('text', { x: kind === 'breaking' ? 20 : kind === 'leaf' ? 13 : 17, y: 10 }, p); t.textContent = label;
+  const tip = el('title', {}, p); tip.textContent = { breaking: 'API publique modifiée de façon cassante', additive: 'API publique enrichie (ajouts seulement)', leaf: "API publique modifiée, mais aucun module n'en dépend" }[kind];
+}
+const apiKind = n => n.api ? (n.api.leaf ? 'leaf' : n.api.breaking ? 'breaking' : 'additive') : null;
+
+function drawBox(parent, { id, x, y, w, title, kind, level, lines, status, color, selected, dim, counts, maxLines, onLine, compact, api }) {
+  const shown = compact ? [] : lines.slice(0, maxLines);
+  const h = compact ? CTX_H : HEAD + Math.max(1, shown.length + (lines.length > maxLines ? 1 : 0)) * LH + PAD;
+  const g = el('g', { class: `comp ${status || ''} ${selected ? 'selected' : ''} ${dim ? 'dim' : ''}`, transform: `translate(${x},${y})` }, parent);
+  g.dataset.id = id;
+  el('rect', { class: 'cb', width: w, height: h, rx: 6, fill: `color-mix(in srgb, ${color} 16%, var(--node))`, stroke: `color-mix(in srgb, ${color} 70%, var(--line))` }, g);
+  if (level !== undefined) { const t = el('text', { x: 7, y: 13, class: 'lvl' }, g); t.textContent = level; }
+  if (counts && (counts.added || counts.modified || counts.removed)) {
+    const t = el('text', { x: w - 8, y: 13, class: 'cnt' }, g);
+    const a = el('tspan', { fill: 'var(--added)' }, t); a.textContent = counts.added ? `+${counts.added} ` : '';
+    const m = el('tspan', { fill: 'var(--changed)' }, t); m.textContent = counts.modified ? `~${counts.modified} ` : '';
+    const r = el('tspan', { fill: 'var(--removed)' }, t); r.textContent = counts.removed ? `−${counts.removed}` : '';
+  }
+  if (kind) { const k = el('text', { x: w / 2, y: 15, class: 'ck' }, g); k.textContent = kind; }
+  if (api) apiPill(g, level !== undefined ? 18 : 6, 4, api);
+  const tt = el('text', { x: w / 2, y: kind ? 32 : 27, class: 'ct' }, g); tt.textContent = trunc(title, 26);
+  if (!compact) el('line', { x1: 8, x2: w - 8, y1: HEAD - 6, y2: HEAD - 6, class: 'sep', stroke: `color-mix(in srgb, ${color} 50%, var(--line))` }, g);
+  shown.forEach((l, i) => {
+    const isSel = l.ref && refSelected(id, l.ref);
+    if (isSel) el('rect', { x: 6, y: HEAD - 4 + i * LH, width: w - 12, height: LH, rx: 4, class: 'ln-selbg' }, g);
+    const t = el('text', { x: w / 2, y: HEAD + 8 + i * LH, class: `ln ${statusShort(l.status)} k-${l.kind}${onLine && l.ref ? ' clickable' : ''}${isSel ? ' ln-sel' : ''}` }, g);
+    t.textContent = trunc(l.text, 32);
+    if (onLine && l.ref) t._onLine = () => onLine(l);
+  });
+  if (lines.length > maxLines) { const t = el('text', { x: w / 2, y: HEAD + 8 + shown.length * LH, class: 'ln more' }, g); t.textContent = `… ${lines.length - maxLines} de plus`; }
+  const tip = el('title', {}, g); tip.textContent = title;
+  return { g, h };
+}
+
+function compDraggable(g, key, onClick, onDouble) {
+  g.addEventListener('pointerdown', ev => {
+    ev.stopPropagation();
+    const start = toWorld(ev.clientX, ev.clientY), r0 = { ...compRects[key] }, downTarget = ev.target;
+    g._moved = false;
+    g.setPointerCapture(ev.pointerId);
+    const move = e2 => {
+      const w = toWorld(e2.clientX, e2.clientY), dx = w[0] - start[0], dy = w[1] - start[1];
+      if (!g._moved && Math.hypot(dx, dy) < 3) return;
+      g._moved = true;
+      const ax = Math.round(r0.x + dx), ay = Math.round(r0.y + dy);
+      (S.cpos ||= {})[r0.posKey || key] = { x: ax - (r0.ox || 0), y: ay - (r0.oy || 0) };
+      g.setAttribute('transform', `translate(${ax},${ay})`);
+      compRects[key] = { ...r0, x: ax, y: ay };
+      redrawCompLinksSoon();
+    };
+    const up = () => {
+      g.removeEventListener('pointermove', move); g.removeEventListener('pointerup', up);
+      if (g._moved) { save(); render(); return; }
+      if (downTarget._onLine) { downTarget._onLine(); return; }
+      const now = Date.now();
+      if (lastClick.key === key && now - lastClick.t < 380 && onDouble) { lastClick = {}; onDouble(); }
+      else { lastClick = { key, t: now }; onClick(); }
+    };
+    g.addEventListener('pointermove', move); g.addEventListener('pointerup', up);
+  });
+}
+let lastClick = {};
+let compRaf = 0;
+function redrawCompLinksSoon() { if (compRaf) return; compRaf = requestAnimationFrame(() => { compRaf = 0; drawCompLinks(); }); }
+
+function goTo(path) { drill = path; selected = path[0] === 'comp' ? { type: 'node', id: path[1] } : null; render(); requestAnimationFrame(fit); }
+function goUp() { if (drill[0] === 'comp' && drill.layerOrigin) goTo(['layer', drill.layerOrigin]); else if (drill.length) goTo([]); }
+
+function impactSummary() {
+  const pl = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
+  if (drill[0] === 'comp') {
+    const cls = D.nodes[drill[1]].outline || [];
+    const ch = cls.filter(c => c.status !== 'unchanged').length;
+    return `Impact : ${pl(ch, 'classe')} modifiée${ch > 1 ? 's' : ''} sur ${cls.length}`;
+  }
+  const im = impactSets();
+  const inScope = id => !drill.length || D.nodes[id].layer === drill[1];
+  const core = [...im.core].filter(inScope).length, ctx = [...im.ctx].filter(inScope).length;
+  const total = Object.values(D.nodes).filter(n => inScope(n.id)).length;
+  return `Impact : ${pl(core, 'touché')} + ${pl(ctx, 'voisin')} sur ${total}`;
+}
+
+function renderCrumbs() {
+  const c = $('crumbs');
+  if (mode !== 'comp') { c.innerHTML = ''; return; }
+  const parts = [{ label: D.repoName, path: [] }];
+  if (drill[0] === 'layer') parts.push({ label: drill[1], path: drill });
+  if (drill[0] === 'comp') { const layer = D.nodes[drill[1]].layer; parts.push({ label: layer, path: ['layer', layer] }); parts.push({ label: drill[1], path: drill }); }
+  c.innerHTML = parts.map((p, i) => `${i ? '<span>›</span>' : ''}<button data-i="${i}" class="${i === parts.length - 1 ? 'cur' : ''}">${esc(p.label)}</button>`).join('')
+    + (impact ? `<span class="imp">${impactSummary()}</span>` : '');
+  c.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { const p = parts[+b.dataset.i]; if (+b.dataset.i < parts.length - 1) goTo(p.path); }));
+}
+
+let compEdgesToDraw = [];
+function renderComponents() {
+  const gN = $('nodes'), gE = $('edges'), gL = $('layers');
+  gN.textContent = ''; gE.textContent = ''; gL.textContent = '';
+  compRects = {};
+  if (drill[0] === 'comp') return renderClassView(gN, gL);
+  const lv = levels();
+  const { focus, neighbours } = focusSet();
+  const only = drill[0] === 'layer' ? drill[1] : null;
+  const ls = layers().filter(l => !only || l === only);
+  // Foundations (lowest dependency level) at the top, like a building.
+  const frameLevel = l => Math.max(...Object.values(D.nodes).filter(n => n.layer === l).map(n => lv[n.id]));
+  ls.sort((a, b) => frameLevel(a) - frameLevel(b) || layerRank(a) - layerRank(b));
+  const frames = [];
+  const imp = impact ? impactSets() : null;
+  for (const layer of ls) {
+    const all = Object.values(D.nodes).filter(n => n.layer === layer && (imp || visibleNode(n)));
+    const open = !imp || expandedFrames.has(layer);
+    const pinned = new Set(blastPin && D.nodes[blastPin].api ? D.nodes[blastPin].api.transitive : []);
+    const ns = (open ? all : all.filter(n => imp.core.has(n.id) || imp.ctx.has(n.id) || pinned.has(n.id)))
+      .sort((a, b) => (imp ? (imp.core.has(b.id) - imp.core.has(a.id)) : 0) || lv[a.id] - lv[b.id] || a.id.localeCompare(b.id));
+    const hidden = all.length - ns.length;
+    const color = layerColor(layer);
+    if (!ns.length) {
+      if (!all.length) continue;
+      // Nothing touched here: a small folded frame, so the layer stays findable.
+      frames.push({ layer, color, boxes: [], minX: 0, minY: 0, w: BW + 2 * FPAD, h: 74, folded: all.length });
+      continue;
+    }
+    const maxLines = only ? 40 : 18;
+    // Inside a frame: a roughly square grid of boxes; a box the user moved keeps its spot (frame-relative).
+    const cols = Math.min(ns.length, Math.max(1, Math.ceil(Math.sqrt(ns.length * 1.5))));
+    const boxes = [];
+    let rowY = 0, rowH = 0;
+    ns.forEach((n, i) => {
+      if (i && i % cols === 0) { rowY += rowH + GAP; rowH = 0; }
+      const lines = compLines(n);
+      const ctx = !!(imp && !imp.core.has(n.id));
+      const h = ctx ? CTX_H : HEAD + Math.max(1, Math.min(lines.length, maxLines) + (lines.length > maxLines ? 1 : 0)) * LH + PAD;
+      const posKey = imp ? 'impact:' + n.id : n.id;
+      const rel = (S.cpos && S.cpos[posKey]) || { x: (i % cols) * (BW + GAP), y: rowY };
+      boxes.push({ n, lines, rel, h, maxLines, ctx, posKey });
+      rowH = Math.max(rowH, h);
+    });
+    const minX = Math.min(...boxes.map(b => b.rel.x)), minY = Math.min(...boxes.map(b => b.rel.y));
+    const w = Math.max(...boxes.map(b => b.rel.x + BW)) - minX + 2 * FPAD;
+    const h = Math.max(...boxes.map(b => b.rel.y + b.h)) - minY + 2 * FPAD + 30 + (imp && (hidden || expandedFrames.has(layer)) ? 22 : 0);
+    frames.push({ layer, color, boxes, minX, minY, w, h, hidden, imp: !!imp });
+  }
+  // Pack frames in rows, keeping the order (foundations first), aiming for a wide canvas.
+  const FG = 40;
+  const rowW = Math.max(...frames.map(f => f.w), Math.sqrt(frames.reduce((a, f) => a + f.w * f.h, 0)) * 1.8);
+  let fx = 0, fy = 0, frRowH = 0;
+  for (const f of frames) {
+    if (fx > 0 && fx + f.w > rowW) { fx = 0; fy += frRowH + FG; frRowH = 0; }
+    f.rect = { x: fx, y: fy, w: f.w, h: f.h };
+    f.ox = fx + FPAD - f.minX; f.oy = fy + FPAD + 30 - f.minY;
+    for (const b of f.boxes) b.pos = { x: f.ox + b.rel.x, y: f.oy + b.rel.y };
+    fx += f.w + FG; frRowH = Math.max(frRowH, f.h);
+  }
+  for (const f of frames) {
+    const g = el('g', { class: 'frame' }, gL);
+    el('rect', { class: 'fr', x: f.rect.x, y: f.rect.y, width: f.rect.w, height: f.rect.h, rx: 10, fill: `color-mix(in srgb, ${f.color} 6%, var(--canvas))`, stroke: `color-mix(in srgb, ${f.color} 60%, var(--line))` }, g);
+    const t = el('text', { x: f.rect.x + 16, y: f.rect.y + 26, class: 'ftitle', fill: f.color }, g); t.textContent = f.layer;
+    // Impact view: fold / unfold the untouched modules of this frame.
+    const foldLabel = f.folded ? `${f.folded} module${f.folded > 1 ? 's' : ''} inchangé${f.folded > 1 ? 's' : ''} ▸`
+      : f.imp && f.hidden ? `+ ${f.hidden} inchangé${f.hidden > 1 ? 's' : ''} ▸` : f.imp && expandedFrames.has(f.layer) ? '◂ replier' : '';
+    if (foldLabel) {
+      const fy2 = f.folded ? f.rect.y + 52 : f.rect.y + f.rect.h - 14;
+      const pill = el('text', { x: f.rect.x + 16, y: fy2, class: 'fold' }, g); pill.textContent = foldLabel;
+      pill.addEventListener('click', ev => { ev.stopPropagation(); expandedFrames.has(f.layer) ? expandedFrames.delete(f.layer) : expandedFrames.add(f.layer); render(); });
+    }
+    const hit = el('rect', { class: 'fhit', x: f.rect.x, y: f.rect.y, width: f.rect.w, height: 38 }, g);
+    const tip = el('title', {}, hit); tip.textContent = only ? f.layer : `Double-clic : ouvrir ${f.layer}`;
+    if (!only) hit.addEventListener('dblclick', ev => { ev.stopPropagation(); goTo(['layer', f.layer]); });
+    for (const b of f.boxes) {
+      const n = b.n;
+      compRects[n.id] = { x: b.pos.x, y: b.pos.y, w: BW, h: b.h, layer: f.layer, ox: f.ox, oy: f.oy, posKey: b.posKey };
+      const { g: bg } = drawBox(gN, { id: n.id, x: b.pos.x, y: b.pos.y, w: BW, title: nodeLabel(n), level: lv[n.id], lines: b.ctx ? [] : b.lines, compact: b.ctx, api: apiKind(n), onLine: l => openRef(n.id, l.ref), status: (n.status === 'changed' ? '' : n.status) + (b.ctx ? ' ctx' : ''), color: f.color, selected: selected && selected.type === 'node' && selected.id === n.id, dim: focus && !neighbours.has(n.id), counts: n.review && n.review.counts, maxLines: b.maxLines });
+      const cnt = openNotes('node', n.id).length + S.notes.filter(x => mine(x) && x.status !== 'resolved' && ['member', 'line', 'file'].includes(x.target.type) && x.target.node === n.id).length;
+      if (cnt) { const bd = el('g', { class: 'badge', transform: `translate(${BW - 2},${b.h - 2})` }, bg); el('circle', { r: 10 }, bd); const t2 = el('text', { y: 3.5 }, bd); t2.textContent = cnt; }
+      if (n.api) {
+        bg.addEventListener('mouseenter', () => showBlast(n.id));
+        bg.addEventListener('mouseleave', () => showBlast(blastPin));
+      }
+      compDraggable(bg, n.id, () => select({ type: 'node', id: n.id }), () => { drill = ['comp', n.id]; drill.layerOrigin = only; goTo(drill); });
+    }
+  }
+  drawCompLinks();
+}
+
+function anchor(r, side, k = 0, of = 1) {
+  const t = (k + 1) / (of + 1);
+  if (side === 'top') return [r.x + r.w * t, r.y];
+  if (side === 'bottom') return [r.x + r.w * t, r.y + r.h];
+  if (side === 'left') return [r.x, r.y + Math.min(r.h, 120) * t];
+  return [r.x + r.w, r.y + Math.min(r.h, 120) * t];
+}
+function linkPath(a, b) {
+  // Dependency arrows run from the dependent box to the box it uses.
+  if (b.y + b.h < a.y - 4) { const p = anchor(a, 'top'), q = anchor(b, 'bottom'); const dy = Math.max(30, (p[1] - q[1]) / 2); return `M${p[0]},${p[1]} C${p[0]},${p[1] - dy} ${q[0]},${q[1] + dy} ${q[0]},${q[1]}`; }
+  if (a.y + a.h < b.y - 4) { const p = anchor(a, 'bottom'), q = anchor(b, 'top'); const dy = Math.max(30, (q[1] - p[1]) / 2); return `M${p[0]},${p[1]} C${p[0]},${p[1] + dy} ${q[0]},${q[1] - dy} ${q[0]},${q[1]}`; }
+  const right = b.x > a.x;
+  const p = anchor(a, right ? 'right' : 'left'), q = anchor(b, right ? 'left' : 'right'); const dx = Math.max(30, Math.abs(q[0] - p[0]) / 2) * (right ? 1 : -1);
+  return `M${p[0]},${p[1]} C${p[0] + dx},${p[1]} ${q[0] - dx},${q[1]} ${q[0]},${q[1]}`;
+}
+function drawCompLinks() {
+  const gE = $('edges'); gE.textContent = '';
+  if (drill[0] === 'comp') return;
+  const { focus } = focusSet();
+  const imp = impact && drill[0] !== 'comp' ? impactSets() : null;
+  const edges = Object.values(D.edges).filter(visibleEdge).filter(e => compRects[e.from] && compRects[e.to])
+    // Impact view: only arrows that touch a changed module; neighbour-to-neighbour arrows are noise.
+    .filter(e => !imp || imp.core.has(e.from) || imp.core.has(e.to))
+    .sort((a, b) => (b.status === 'unchanged') - (a.status === 'unchanged'));
+  if (collapseArrows && drill[0] !== 'layer') {
+    const agg = {};
+    for (const e of edges) {
+      const la = compRects[e.from].layer, lb = compRects[e.to].layer;
+      if (la === lb) continue;
+      const k = la + '->' + lb;
+      const a = (agg[k] ||= { from: la, to: lb, count: 0, added: 0, removed: 0, viol: 0, first: e.id });
+      a.count++; if (e.status === 'added') a.added++; if (e.status === 'removed') a.removed++; if (violationsFor(e.id).length) a.viol++;
+    }
+    const frameRect = l => { const rs = Object.values(compRects).filter(r => r.layer === l); const x = Math.min(...rs.map(r => r.x)), y = Math.min(...rs.map(r => r.y)); return { x, y, w: Math.max(...rs.map(r => r.x + r.w)) - x, h: Math.max(...rs.map(r => r.y + r.h)) - y }; };
+    for (const a of Object.values(agg)) {
+      const d = linkPath(frameRect(a.from), frameRect(a.to));
+      const st = a.viol ? 'violation' : a.added === a.count ? 'added' : a.removed === a.count ? 'removed' : 'unchanged';
+      const g = el('g', { class: `edge agg ${st === 'violation' ? 'violation' : st}` }, gE);
+      el('path', { d, class: 'vis', 'marker-end': `url(#${st === 'violation' ? 'arrow-warn' : st === 'added' ? 'arrow-added' : st === 'removed' ? 'arrow-removed' : 'arrow'})`, style: 'stroke-width:2.5' }, g);
+      const hit = el('path', { d, class: 'hit' }, g);
+      const tt = el('title', {}, hit); tt.textContent = `${a.from} → ${a.to} : ${a.count} dépendance${a.count > 1 ? 's' : ''}`;
+      hit.addEventListener('click', ev => { ev.stopPropagation(); select({ type: 'edge', id: a.first }); });
+      const pathEl = g.querySelector('path'); const L = pathEl.getTotalLength(); const mid = pathEl.getPointAtLength(L / 2);
+      const t = el('text', { x: mid.x + 6, y: mid.y - 4 }, g); t.textContent = a.count + (a.added ? ` (+${a.added})` : '') + (a.viol ? ' !' : '');
+      if (a.viol) t.setAttribute('fill', 'var(--warn)');
+    }
+    return;
+  }
+  for (const e of edges) {
+    const d = linkPath(compRects[e.from], compRects[e.to]);
+    const viol = violationsFor(e.id).length > 0;
+    const isSel = selected && selected.type === 'edge' && selected.id === e.id;
+    const g = el('g', { class: ['edge', e.status, viol ? 'violation' : '', isSel ? 'selected' : '', focus && e.from !== focus && e.to !== focus ? 'dim' : ''].join(' ') }, gE);
+    const marker = isSel ? 'arrow-sel' : viol ? 'arrow-warn' : e.status === 'added' ? 'arrow-added' : e.status === 'removed' ? 'arrow-removed' : 'arrow';
+    el('path', { d, class: 'vis', 'marker-end': `url(#${marker})` }, g);
+    const hit = el('path', { d, class: 'hit' }, g);
+    const tt = el('title', {}, hit); tt.textContent = `${e.from} → ${e.to}`;
+    hit.addEventListener('click', ev => { ev.stopPropagation(); select({ type: 'edge', id: e.id }); });
+    if (viol) {
+      const pathEl = g.querySelector('path'); const L = pathEl.getTotalLength(); const mid = pathEl.getPointAtLength(L / 2);
+      const w = el('g', { class: 'warnbadge', transform: `translate(${mid.x},${mid.y})` }, g); el('circle', { r: 9 }, w); const t = el('text', { y: 4 }, w); t.textContent = '!';
+      w.style.cursor = 'pointer'; w.addEventListener('click', ev => { ev.stopPropagation(); select({ type: 'edge', id: e.id }); });
+    }
+  }
+}
+
+/** Inside one component: one box per class, listing its properties and functions. */
+function renderClassView(gN, gL) {
+  const n = D.nodes[drill[1]];
+  const color = layerColor(n.layer);
+  const all = n.outline || [];
+  // Impact: only the classes the branch changed, and inside them only the changed members.
+  const changedCls = all.filter(c => c.status !== 'unchanged');
+  const foldKey = 'cls:' + n.id;
+  const imp = impact && changedCls.length > 0;
+  const classes = imp && !expandedFrames.has(foldKey) ? changedCls : all;
+  const hiddenCls = all.length - classes.length;
+  const g = el('g', { class: 'frame' }, gL);
+  let x = FPAD, y = FPAD + 30, rowH = 0;
+  const placed = [];
+  // As many columns as fit at ~125 % zoom in the visible area, so class contents stay readable.
+  const stageW = $('stage').clientWidth || 900;
+  const cols = Math.max(1, Math.min(6, Math.floor((stageW - 60) / 1.25 / (BW + GAP))));
+  let col = 0;
+  for (const c of classes) {
+    let lines = classLines(c);
+    const memKey = 'mem:' + n.id + '::' + c.key;
+    if (imp && c.status === 'changed') {
+      const same = lines.filter(l => l.status === 'unchanged').length;
+      if (!expandedFrames.has(memKey)) {
+        lines = lines.filter(l => l.status !== 'unchanged');
+        if (same) lines.push({ text: `+ ${same} inchangé${same > 1 ? 's' : ''} ▸`, status: 'more', kind: 'more', ref: { toggle: memKey } });
+      } else if (same) lines.push({ text: '◂ replier', status: 'more', kind: 'more', ref: { toggle: memKey } });
+    }
+    const h = HEAD + Math.max(1, lines.length) * LH + PAD;
+    if (col === cols) { x = FPAD; y += rowH + GAP; rowH = 0; col = 0; }
+    col++;
+    const key = n.id + '::' + c.key, posKey = (imp ? 'impact:' : '') + key;
+    const pos = (S.cpos && S.cpos[posKey]) || { x, y };
+    placed.push({ c, lines, pos, h, key, posKey });
+    x += BW + GAP; rowH = Math.max(rowH, h);
+  }
+  const foldLabel = imp && hiddenCls ? `+ ${hiddenCls} classe${hiddenCls > 1 ? 's' : ''} inchangée${hiddenCls > 1 ? 's' : ''} ▸` : imp && expandedFrames.has(foldKey) ? '◂ replier' : '';
+  const maxX = Math.max(BW + 2 * FPAD, ...placed.map(p => p.pos.x + BW + FPAD)), maxY = Math.max(120, ...placed.map(p => p.pos.y + p.h + FPAD)) + (foldLabel ? 22 : 0);
+  el('rect', { class: 'fr', x: 0, y: 0, width: maxX, height: maxY, rx: 10, fill: `color-mix(in srgb, ${color} 6%, var(--canvas))`, stroke: `color-mix(in srgb, ${color} 60%, var(--line))` }, g);
+  const t = el('text', { x: 16, y: 26, class: 'ftitle', fill: color }, g); t.textContent = n.id;
+  if (foldLabel) {
+    const pill = el('text', { x: 16, y: maxY - 14, class: 'fold' }, g); pill.textContent = foldLabel;
+    pill.addEventListener('click', ev => { ev.stopPropagation(); expandedFrames.has(foldKey) ? expandedFrames.delete(foldKey) : expandedFrames.add(foldKey); render(); requestAnimationFrame(() => fit(true)); });
+  }
+  if (!placed.length) { const e = el('text', { x: 16, y: 60, class: 'ln' }, g); e.setAttribute('text-anchor', 'start'); e.textContent = 'Aucune déclaration lue dans ce module.'; }
+  for (const p of placed) {
+    compRects[p.key] = { x: p.pos.x, y: p.pos.y, w: BW, h: p.h, posKey: p.posKey };
+    const rc = n.review && n.review.classes.find(r => r.key === p.c.key);
+    const counts = rc ? { added: rc.members.filter(m => m.status === 'added').length, modified: rc.members.filter(m => m.status === 'signature' || m.status === 'body').length, removed: rc.members.filter(m => m.status === 'removed').length } : null;
+    const { g: bg } = drawBox(gN, {
+      id: p.key, x: p.pos.x, y: p.pos.y, w: BW, title: p.c.kind === 'file' ? p.c.name : p.c.name.split('.').pop(), kind: p.c.kind === 'file' ? 'niveau fichier' : p.c.kind,
+      lines: p.lines, status: p.c.status === 'changed' ? '' : p.c.status, color, counts, maxLines: 200, api: rc && rc.api,
+      onLine: l => openRef(n.id, l.ref),
+    });
+    compDraggable(bg, p.key, () => select({ type: 'class', node: n.id, cls: p.c.key }), null);
+  }
+}
+function scrollToClass(clsKey, memKey) {
+  requestAnimationFrame(() => {
+    const sel = memKey ? `[data-mem="${CSS.escape(`${drill[1]}::${clsKey}::${memKey}`)}"]` : `[data-cls="${CSS.escape(clsKey)}"]`;
+    const el2 = $('panel').querySelector(sel);
+    if (el2) el2.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  });
+}
+
+// ---------- blast radius highlight ----------
+let blastPin = null;   // module whose impact stays highlighted (from the panel button)
+function showBlast(id) {
+  const root = $('svg');
+  if (mode === 'comp' && drill[0] === 'comp') id = null; // inside a module the boxes are classes: nothing to highlight
+  root.classList.toggle('blasting', !!id);
+  const n = id && D.nodes[id];
+  const direct = new Set(n && n.api ? n.api.dependents : []), trans = new Set(n && n.api ? n.api.transitive : []), users = new Set(n && n.api ? Object.keys(n.api.users) : []);
+  root.querySelectorAll('.comp[data-id], .node[data-id]').forEach(g => {
+    const x = g.dataset.id;
+    g.classList.toggle('blast-src', x === id);
+    g.classList.toggle('blast-use', users.has(x));
+    g.classList.toggle('blast-1', direct.has(x) && !users.has(x));
+    g.classList.toggle('blast-2', trans.has(x) && !direct.has(x));
+  });
+  root.querySelectorAll('.edge').forEach(g => {
+    const d = g.querySelector('.hit'); const t = d && d.querySelector('title');
+    const m = t && t.textContent.match(/^(.+?) → (\S+)/);
+    g.classList.toggle('blast-edge', !!(m && m[2] === id && direct.has(m[1])));
+  });
+}
+
+function renderHeader() {
+  const f = D.fromInfo, t = D.toInfo;
+  $('range').innerHTML = `<span class="rev"><b>${esc(f.label)}</b><span title="${esc(f.subject)}">${esc(f.subject)}</span></span><span>→</span><span class="rev"><b>${esc(t.label)}</b><span title="${esc(t.subject)}">${esc(t.subject)}</span></span>`;
+  const s = D.stats, open = S.notes.filter(n => mine(n) && n.status !== 'resolved').length;
+  const v = D.violations.length;
+  $('stats').innerHTML = [
+    s.nodesAdded ? `<span class="chip add">+${s.nodesAdded} module${s.nodesAdded > 1 ? 's' : ''}</span>` : '',
+    s.nodesRemoved ? `<span class="chip rem">−${s.nodesRemoved} module${s.nodesRemoved > 1 ? 's' : ''}</span>` : '',
+    s.edgesAdded ? `<span class="chip add">+${s.edgesAdded} dép.</span>` : '',
+    s.edgesRemoved ? `<span class="chip rem">−${s.edgesRemoved} dép.</span>` : '',
+    s.apiBreakingModules ? `<span class="chip warn" title="Modules dont l'API publique change de façon cassante">API cassée : ${s.apiBreakingModules} module${s.apiBreakingModules > 1 ? 's' : ''}</span>` : s.apiModules ? `<span class="chip add" title="Modules dont l'API publique s'enrichit">API enrichie : ${s.apiModules}</span>` : '',
+    v ? `<span class="chip warn">${v} problème${v > 1 ? 's' : ''}${s.newViolations ? ` (${s.newViolations} nouveau${s.newViolations > 1 ? 'x' : ''})` : ''}</span>` : '',
+    open ? `<span class="chip note">${open} commentaire${open > 1 ? 's' : ''}</span>` : '',
+  ].join('');
+}
+
+// ---------- code review ----------
+const MEM_FR = { added: 'ajouté', removed: 'supprimé', signature: 'signature', body: 'code modifié' };
+const expanded = new Set();
+const showAll = new Set();
+const memberId = (nodeId, cls, m) => `${nodeId}::${cls.key}::${m.key}`;
+
+function dedent(lines) {
+  const ind = Math.min(...lines.filter(l => l.trim()).map(l => l.match(/^\s*/)[0].length));
+  return isFinite(ind) ? lines.map(l => l.slice(ind)) : lines;
+}
+/** Line diff (LCS). Returns [{t:' '|'-'|'+', s}] */
+function lineDiff(before, after) {
+  const all = dedent([...(before ? before.split('\n') : []), ...(after ? after.split('\n') : [])]);
+  const nb = before ? before.split('\n').length : 0;
+  const a = all.slice(0, nb), b = all.slice(nb);
+  const n = a.length, m = b.length;
+  const dp = Array.from({ length: n + 1 }, () => new Int32Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--)
+    dp[i][j] = a[i].trim() === b[j].trim() ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  const out = []; let i = 0, j = 0;
+  while (i < n && j < m) {
+    if (a[i].trim() === b[j].trim()) { out.push({ t: ' ', s: b[j] }); i++; j++; }
+    else if (dp[i + 1][j] >= dp[i][j + 1]) out.push({ t: '-', s: a[i++] });
+    else out.push({ t: '+', s: b[j++] });
+  }
+  while (i < n) out.push({ t: '-', s: a[i++] });
+  while (j < m) out.push({ t: '+', s: b[j++] });
+  return out;
+}
+function codeBlock(ops) {
+  // Collapse long runs of unchanged lines, keeping 3 lines of context.
+  const keep = ops.map((o, k) => o.t !== ' ' || ops.slice(Math.max(0, k - 3), k + 4).some(x => x.t !== ' '));
+  let html = '', hidden = 0;
+  ops.forEach((o, k) => {
+    if (!keep[k] && ops.some(x => x.t !== ' ')) { hidden++; return; }
+    if (hidden) { html += `<div class="gap" data-s=" ">⋯ ${hidden} ligne${hidden > 1 ? 's' : ''} inchangée${hidden > 1 ? 's' : ''}</div>`; hidden = 0; }
+    html += `<div class="${o.t === '+' ? 'add' : o.t === '-' ? 'del' : ''}" data-s="${o.t === ' ' ? ' ' : o.t}">${esc(o.s) || ' '}</div>`;
+  });
+  if (hidden) html += `<div class="gap" data-s=" ">⋯ ${hidden} ligne${hidden > 1 ? 's' : ''} inchangée${hidden > 1 ? 's' : ''}</div>`;
+  return `<div class="code">${html}</div>`;
+}
+function sigDiff(before, after) {
+  return `<div class="code"><div class="del" data-s="-">${esc(before)}</div><div class="add" data-s="+">${esc(after)}</div></div>`;
+}
+function memberNotes(id) {
+  const list = notesFor('member', id);
+  return `<div class="mini-notes notes">${list.map(n => `
+    <div class="note ${n.status}"><p>${esc(n.text)}</p><div class="meta">
+      <button data-act="toggle" data-id="${n.id}">${n.status === 'resolved' ? 'Rouvrir' : 'Résolu'}</button>
+      <button data-act="del" data-id="${n.id}">Supprimer</button></div></div>`).join('')}
+    <textarea data-memnote="${esc(id)}" placeholder="Commenter ce membre…"></textarea>
+    <div class="row"><button class="btn" data-memadd="${esc(id)}">Commenter</button></div></div>`;
+}
+let reviewTab = 'files';
+let fullPanel = false;
+const collapsedFiles = new Set();
+let lineDraft = null;   // { file, side, line } being commented
+
+/** Real diff lines (from git) covering a member: new-side range and/or old-side range. */
+function memberPatch(n, file, m) {
+  const f = n.review.files.find(x => x.file === file);
+  if (!f || !f.hunks) return null;
+  const len = t => (t ? t.split('\n').length : 0);
+  const ns = m.status !== 'removed' ? m.line : null, ne = ns && ns + len(m.after) - 1;
+  const os = m.lineBefore || (m.status === 'removed' ? m.line : null), oe = os && os + len(m.before) - 1;
+  const out = [];
+  for (const h of f.hunks) for (const l of h.lines) {
+    const inNew = ns && l.n !== undefined && l.n >= ns && l.n <= ne;
+    const inOld = os && l.o !== undefined && l.o >= os && l.o <= oe;
+    if (inNew || inOld) out.push(l);
+  }
+  return out.some(l => l.t !== ' ') ? out : null;
+}
+
+function diffRows(lines, file, nodeId) {
+  const at = placeComments(D.triage.files.find(f => f.path === file) || { path: file, hunks: [] }).at;
+  let html = '';
+  for (const l of lines) {
+    const side = l.t === '-' ? 'old' : 'new', num = l.t === '-' ? l.o : l.n;
+    const key = `${file}|${side}|${num}`;
+    html += `<div class="dl ${l.t === '+' ? 'add' : l.t === '-' ? 'del' : ''}"><button class="lno" tabindex="-1" data-line="${esc(key)}" title="Commenter cette ligne">${l.o ?? ''}</button><button class="lno" data-line="${esc(key)}" aria-label="Commenter la ligne ${num}" title="Commenter cette ligne">${l.n ?? ''}</button><span class="sg">${l.t === ' ' ? '' : l.t}</span><span class="cd">${esc(l.s) || ' '}</span></div>`;
+    // A context line has both numbers: comments may sit on either.
+    const under = [l.o !== undefined && at.get('old' + l.o), l.n !== undefined && at.get('new' + l.n)].filter(Boolean).join('');
+    if (under) html += `<div class="lnote notes"><div class="hold">${under}</div></div>`;
+    if (lineDraft && lineDraft.key === key) html += `<div class="lnote"><div class="hold"><textarea id="lineText" placeholder="Commentaire sur la ligne ${num}…">${esc(lineDraft.text || '')}</textarea><div class="row"><button class="btn" id="lineCancel">Annuler</button><button class="btn primary" id="lineAdd" data-node="${esc(nodeId || '')}" data-code="${esc(l.s)}">Commenter</button></div></div></div>`;
+  }
+  return html;
+}
+function hunksHtml(f, nodeId) {
+  if (f.codeOmitted) return '<p class="muted" style="padding:8px 10px;margin:0">Code non inclus dans cet export.</p>';
+  if (f.movedTo) return `<p class="muted" style="padding:8px 10px;margin:0">Déplacé vers <code>${esc(f.movedTo)}</code>.</p>`;
+  if (f.binary) return '<p class="muted" style="padding:8px 10px;margin:0">Fichier binaire.</p>';
+  if (!f.hunks || !f.hunks.length) return '<p class="muted" style="padding:8px 10px;margin:0">Aucune ligne modifiée.</p>';
+  return '<div class="diff">' + f.hunks.map(h => `<div class="hunk">@@ -${h.oldStart} +${h.newStart} @@ ${esc(h.header)}</div>${diffRows(h.lines, f.path || f.file, nodeId)}`).join('')
+    + (f.truncated ? '<div class="hunk">… diff tronqué (fichier trop long)</div>' : '') + '</div>';
+}
+
+function filesBlock(n) {
+  const r = n.review;
+  let html = '';
+  for (const f of r.files) {
+    const parts = f.file.split('/'), name = parts.pop(), dir = parts.join('/');
+    const open = !collapsedFiles.has(f.file);
+    const a = f.added || 0, d = f.removed || 0, tot = Math.max(1, a + d);
+    const bar = Array.from({ length: 5 }, (_, i) => `<i class="${i < Math.round(a / tot * 5) ? 'a' : i < Math.round(a / tot * 5) + Math.round(d / tot * 5) ? 'd' : ''}"></i>`).join('');
+    html += `<div class="file"><button class="file-head" data-file="${esc(f.file)}"><span class="chev">${open ? '▾' : '▸'}</span>
+      ${f.status !== 'modified' ? `<span class="tag ${f.status}">${f.status === 'added' ? 'nouveau' : 'supprimé'}</span>` : ''}
+      <span class="fname">${f.level ? `<i class="lv lv-${f.level}" title="${LEVEL_FR[f.level]}"></i>` : ''}<span class="fdir">${esc(dir ? dir.replace(/^.*?src\/[^/]+\/(kotlin|java)\//, '') + '/' : '')}</span><b>${esc(name)}</b></span>
+      <span class="fstat"><span class="a">+${a}</span> <span class="d">−${d}</span><span class="bar">${bar}</span></span></button>`;
+    if (open) {
+      html += hunksHtml(f, n.id);
+    }
+    html += '</div>';
+  }
+  return html;
+}
+
+const plural = (k, w) => `${k} ${w}${k > 1 ? 's' : ''}`;
+function radiusText(n) {
+  const a = n.api, users = Object.keys(a.users).length;
+  if (a.leaf) return `${plural(a.breaking + a.additive, 'changement')} d'API, mais aucun module n'en dépend : sans risque pour les autres`;
+  return `${plural(a.breaking, 'changement')} cassant${a.breaking > 1 ? 's' : ''} · ${plural(a.additive, 'ajout')} · utilisé par ${plural(a.dependents.length, 'module')}${a.transitive.length > a.dependents.length ? ` (${a.transitive.length} en indirect)` : ''}${users ? ` · ${users} import${users > 1 ? 'ent' : 'e'} ce qui change` : ''}`;
+}
+const API_FR = { added: 'ajouté', removed: 'supprimé', changed: 'modifié', published: 'devient public', hidden: "n'est plus public" };
+// ---------- member & class cards (click on a line in a box) ----------
+function lookupMember(sel) {
+  const n = D.nodes[sel.node];
+  const rc = n.review && n.review.classes.find(c => c.key === sel.cls);
+  const rm = rc && rc.members.find(m => m.name === sel.name && m.kind === sel.kind);
+  const oc = (n.outline || []).find(c => c.key === sel.cls);
+  const om = oc && oc.members.find(m => m.name === sel.name && m.kind === sel.kind);
+  return { n, rc, rm, oc, om };
+}
+const KIND_FR = { fun: 'fonction', val: 'propriété (val)', var: 'propriété (var)', init: 'bloc init', constructor: 'constructeur' };
+function cardHead(n, oc, title, extra) {
+  const clsName = oc ? (oc.kind === 'file' ? oc.name : oc.name) : '';
+  return `<button class="back" data-node="${esc(n.id)}">← ${esc(isGradle() ? n.gradlePath : n.id)}</button>
+    <div class="muted crumbline">${esc(isGradle() ? n.gradlePath : n.id)}${clsName ? ' › ' + esc(clsName) : ''}</div>
+    <h2>${title}</h2><div class="card-tags">${extra}</div>`;
+}
+function memberPanel(sel) {
+  const { n, rc, rm, oc, om } = lookupMember(sel);
+  const status = rm ? rm.status : om ? om.status : 'unchanged';
+  const file = (rc || oc || {}).file || '';
+  const line = rm ? rm.line : null;
+  const tags = `<span class="mtag ${status}">${MEM_FR[status] || 'inchangé'}</span>${rm && rm.api ? `<span class="mtag api-${rm.api}">API ${rm.api === 'breaking' ? 'cassante' : 'ajout'}</span>` : ''}
+    <span class="muted">${KIND_FR[sel.kind] || sel.kind}${rm && rm.visibility && rm.visibility !== 'public' ? ' · ' + rm.visibility : ''} · <code>${esc(file.split('/').pop())}${line ? ':' + line : ''}</code></span>`;
+  let html = cardHead(n, oc, `<code>${esc(sel.name)}${sel.kind === 'fun' ? '()' : ''}</code>`, tags);
+  if (rm) {
+    html += '<h3>Signature</h3>' + (rm.signatureBefore ? sigDiff(rm.signatureBefore, rm.signature) : `<div class="code"><div data-s=" ">${esc(rm.signature)}</div></div>`);
+    if (status !== 'unchanged') {
+      const real = memberPatch(n, rc.file, rm);
+      html += `<h3>Diff</h3>${real ? `<div class="diff card-diff">${diffRows(real, rc.file, n.id)}</div>` : codeBlock(lineDiff(rm.before || '', rm.after || ''))}`;
+      if (real) html += `<button class="btn small" data-goto-file="${esc(rc.file)}" data-goto-line="${real.find(l => l.t !== ' ').n || real.find(l => l.t !== ' ').o}">Voir dans le diff du fichier</button>`;
+    } else if (rm.text) {
+      html += `<h3>Code <span class="muted">(inchangé dans cette PR)</span></h3><div class="code">${dedent(rm.text.split('\n')).map(l => `<div data-s=" ">${esc(l) || ' '}</div>`).join('')}</div>`;
+    }
+    const sym = oc && oc.kind === 'file' ? sel.name : (sel.cls || '').split('.')[0];
+    const users = n.api ? Object.entries(n.api.users).filter(([, syms]) => syms.includes(sym)).map(([u]) => u) : [];
+    if (rm.api && users.length) html += `<h3>Modules qui importent <code>${esc(sym)}</code></h3><div class="api-users"><div>${users.map(u => `<button class="dchip use" data-node="${esc(u)}">${esc(u)}</button>`).join('')}</div></div>`;
+    html += '<h3>Commentaires</h3>' + memberNotes(memberId(n.id, rc, rm));
+  } else {
+    html += `<p class="muted">${status === 'unchanged' ? "Pas modifié dans cette PR (la classe ne l'est pas non plus)." : 'Détail indisponible.'}</p>`;
+  }
+  return html;
+}
+function classPanel(sel) {
+  const n = D.nodes[sel.node];
+  const rc = n.review && n.review.classes.find(c => c.key === sel.cls);
+  const oc = (n.outline || []).find(c => c.key === sel.cls);
+  const c = rc || oc;
+  if (!c) return '<p class="muted">Classe introuvable.</p>';
+  const status = rc ? rc.status : oc.status;
+  const tags = `${status !== 'unchanged' ? `<span class="tag ${status}">${STATUS_FR[status]}</span>` : '<span class="mtag">inchangée</span>'}${rc && rc.api ? `<span class="mtag api-${rc.api}">API</span>` : ''}
+    <span class="muted">${esc(c.kind === 'file' ? 'déclarations de haut niveau' : c.kind)} · <code>${esc(c.file.split('/').pop())}${c.kind === 'file' ? '' : ':' + c.line}</code></span>`;
+  let html = cardHead(n, null, `<code>${esc(c.kind === 'file' ? c.file.split('/').pop() : c.name)}</code>`, tags);
+  if (rc && rc.signatureBefore) html += '<h3>Signature</h3>' + sigDiff(rc.signatureBefore, rc.signature);
+  else if (rc) html += `<h3>Signature</h3><div class="code"><div data-s=" ">${esc(rc.signature)}</div></div>`;
+  const members = (oc ? oc.members : rc.members);
+  html += `<h3>Membres (${members.length})</h3><div class="cls">${members.map(m => `<div class="mem ${m.status}" data-ref-name="${esc(m.name)}" data-ref-kind="${esc(m.kind)}" style="cursor:pointer"><span class="chev">›</span>${m.status !== 'unchanged' ? `<span class="mtag ${m.status}">${MEM_FR[m.status]}</span>` : ''}<code>${esc(m.name)}${m.kind === 'fun' ? '()' : ''}</code><span class="muted">${KIND_FR[m.kind] || m.kind}</span></div>`).join('')}</div>`;
+  if (c.kind !== 'file' && drill[0] !== 'comp') html += `<button class="btn small" id="openModule" style="margin-top:10px">Ouvrir le module</button>`;
+  return html;
+}
+
+function apiBlock(n) {
+  if (!n.api) return n.review && n.review.files.length ? '<div class="api-box api-none"><b>API publique inchangée</b> : seuls des détails internes changent, sans effet sur les modules qui l\'utilisent.</div>' : '';
+  const a = n.api, items = n.review.api;
+  const usersHtml = a.dependents.map(d => `<button class="dchip ${a.users[d] ? 'use' : ''}" data-node="${esc(d)}" title="${a.users[d] ? 'importe ' + esc(a.users[d].join(', ')) : 'dépend du module'}">${esc(d)}${a.users[d] ? ' · ' + esc(a.users[d].join(', ')) : ''}</button>`).join('');
+  return `<div class="api-box ${a.leaf ? 'api-none' : a.breaking ? 'api-breaking' : 'api-additive'}">
+    <div class="api-head"><b>${a.leaf ? 'API publique modifiée (module non utilisé)' : a.breaking ? 'API publique : changement cassant' : 'API publique enrichie'}</b>
+      <button class="btn small" id="blastBtn">${blastPin === n.id ? 'Masquer l\'impact' : 'Montrer l\'impact'}</button></div>
+    <div class="muted">${radiusText(n)}</div>
+    <ul class="api-items">${items.map(i => `<li><span class="tag ${i.breaking ? 'violation' : 'added'}">${API_FR[i.change]}</span> <code>${esc(i.what === 'class' ? i.clsName : (i.clsName.endsWith('.kt') ? '' : i.clsName + '.') + i.member)}</code>
+      ${i.signatureBefore && i.signature ? sigDiff(i.signatureBefore, i.signature) : `<div class="code"><div class="${i.signature ? 'add' : 'del'}" data-s="${i.signature ? '+' : '-'}">${esc(i.signature || i.signatureBefore || '')}</div></div>`}</li>`).join('')}</ul>
+    ${a.dependents.length ? `<div class="api-users"><span class="muted">Utilisé par${Object.keys(a.users).length ? ' (en surligné : importe ce qui change)' : ''} :</span><div>${usersHtml}</div></div>` : '<div class="muted">Aucun module ne dépend de celui-ci.</div>'}
+  </div>`;
+}
+
+function reviewBlock(n) {
+  const r = n.review;
+  if (!r) return '';
+  const c = r.counts;
+  const fa = r.files.reduce((x, f) => x + (f.added || 0), 0), fr = r.files.reduce((x, f) => x + (f.removed || 0), 0);
+  let html = `<div class="rev-head"><h3>Revue du code</h3><button class="btn small" id="fullToggle">${fullPanel ? 'Réduire' : 'Plein écran'}</button></div>
+    <div class="tabs"><button data-tab="files" class="${reviewTab === 'files' ? 'on' : ''}">Diff des fichiers <span class="a">+${fa}</span> <span class="d">−${fr}</span></button><button data-tab="classes" class="${reviewTab === 'classes' ? 'on' : ''}">Par classe ${c.added || c.modified || c.removed ? `<span class="a">+${c.added}</span> <span class="m">~${c.modified}</span> <span class="d">−${c.removed}</span>` : ''}</button></div>`;
+  if (reviewTab === 'files') return html + filesBlock(n);
+  if (!r.classes.length) return html + '<p class="muted">Pas de changement de déclaration (imports, commentaires ou mise en forme). Regarde le diff des fichiers.</p>';
+  for (const cls of r.classes) {
+    const changed = cls.members.filter(m => m.status !== 'unchanged');
+    const same = cls.members.filter(m => m.status === 'unchanged');
+    const clsId = `${n.id}::${cls.key}`;
+    const fileShort = cls.file.split('/').pop();
+    html += `<div class="cls" data-cls="${esc(cls.key)}"><div class="cls-head">
+      ${cls.status !== 'changed' ? `<span class="tag ${cls.status}">${cls.status === 'added' ? 'nouvelle' : 'supprimée'}</span>` : ''}
+      <span class="kind">${esc(cls.kind === 'file' ? 'niveau fichier' : cls.kind)}</span>${cls.api ? `<span class="mtag api-${cls.api}">API</span>` : ''}
+      <span class="nm">${esc(cls.kind === 'file' ? fileShort : cls.name)}</span>
+      <span class="loc" title="${esc(cls.file)}">${esc(fileShort)}${cls.kind === 'file' ? '' : ':' + cls.line}</span></div>
+      ${cls.signatureBefore ? `<div class="sigdiff">${sigDiff(cls.signatureBefore, cls.signature)}</div>` : ''}`;
+    for (const m of changed) {
+      const id = memberId(n.id, cls, m);
+      const open = expanded.has(id);
+      const nc = openNotes('member', id).length;
+      html += `<div class="mem ${m.status}" data-mem="${esc(id)}"><span class="chev">${open ? '▾' : '▸'}</span><span class="mtag ${m.status}">${MEM_FR[m.status]}</span>${m.api ? `<span class="mtag api-${m.api}" title="${m.api === 'breaking' ? 'Change l\'API publique de façon cassante' : 'Ajoute à l\'API publique'}">API</span>` : ''}<code>${esc(m.signature)}</code>${nc ? `<span class="nb">${nc}</span>` : ''}</div>`;
+      if (open) {
+        html += `<div class="mem-detail">
+          ${m.signatureBefore ? sigDiff(m.signatureBefore, m.signature) : ''}
+          ${(() => { const real = memberPatch(n, cls.file, m); return real ? `<div class="diff">${diffRows(real, cls.file, n.id)}</div>` : (m.before || m.after) ? codeBlock(lineDiff(m.before || '', m.after || '')) : ''; })()}
+          ${memberNotes(id)}</div>`;
+      }
+    }
+    if (same.length) {
+      if (showAll.has(clsId)) html += same.map(m => `<div class="mem unchanged"><span class="chev"></span><code>${esc(m.signature)}</code></div>`).join('');
+      html += `<button class="more" data-showall="${esc(clsId)}">${showAll.has(clsId) ? 'Masquer' : 'Voir'} ${same.length} membre${same.length > 1 ? 's' : ''} inchangé${same.length > 1 ? 's' : ''}</button>`;
+    }
+    html += '</div>';
+  }
+  return html;
+}
+
+const when = d => new Date(d).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
+const noteCard = n => `<div class="note ${n.status}"><p>${esc(n.text)}</p>
+      <div class="meta"><span>${when(n.createdAt)}</span>
+      <button data-act="toggle" data-id="${esc(n.id)}">${n.status === 'resolved' ? 'Rouvrir' : 'Résolu'}</button>
+      <button data-act="del" data-id="${esc(n.id)}">Supprimer</button></div></div>`;
+function notesBlock(type, id, extra = '') {
+  return `<h3>Commentaires</h3><div class="notes">${extra}${notesFor(type, id).map(noteCard).join('')}
+    <textarea id="noteText" placeholder="Ce qui ne va pas, ce que tu voudrais à la place…"></textarea>
+    <div class="row"><button class="btn primary" id="addNote">Ajouter</button></div></div>`;
+}
+
+function renderPanelKeepScroll() {
+  const sc = $('panel'), top = sc.scrollTop;
+  renderPanel();
+  sc.scrollTop = top;
+}
+
+/** Panel width depends on the selection; set it before drawing so the board measures its real width. */
+function applyAsideWidth() {
+  const wide = selected && ((selected.type === 'node' && D.nodes[selected.id].review && D.nodes[selected.id].review.files.length) || selected.type === 'member' || selected.type === 'class');
+  document.querySelector('aside').classList.toggle('aside-wide', !!wide);
+  document.body.classList.toggle('full-review', !!(wide && fullPanel));
+}
+
+const fileLink = p => (T().files.some(f => f.path === p) ? `<button class="lnk" data-file-link="${esc(p)}">${esc(base(p))}</button>` : esc(base(p)));
+function renderPanel() {
+  const P = $('panel');
+  applyAsideWidth();
+  if (!selected) {
+    const changedEdges = Object.values(D.edges).filter(e => e.status !== 'unchanged');
+    P.innerHTML = `<div class="empty-state">
+      <p><b>${Object.keys(D.nodes).length} modules</b>, ${Object.values(D.edges).filter(e => e.status !== 'removed').length} dépendances ${isGradle() ? 'entre <b>modules Gradle</b>' : `sous <code>${esc(D.root || '-')}</code>`}.</p>
+      <p>Clique un module ou une flèche pour voir le détail et laisser un commentaire. Les commentaires ouverts sont envoyés à l'agent avec « Copier pour l'agent ».</p></div>
+      ${D.violations.length ? `<h3>Problèmes</h3><ul>${D.violations.map(v => `<li class="dep" data-edge="${esc(v.edge)}"><span class="tag violation">${v.new ? 'nouveau' : v.rule === 'cycle' ? 'cycle' : 'règle'}</span><span><code>${esc(v.edge.replace('->', ' → '))}</code>${v.why ? `<br><span class="muted">${esc(v.why)}</span>` : ''}</span></li>`).join('')}</ul>` : ''}
+      ${(() => { const mods = Object.values(D.nodes).filter(n => n.api).sort((x, y) => (x.api.leaf - y.api.leaf) || y.api.breaking - x.api.breaking || y.api.transitive.length - x.api.transitive.length);
+        return mods.length ? `<h3>API publique modifiée</h3><ul>${mods.map(n => `<li class="dep" data-node="${esc(n.id)}"><span class="tag ${n.api.leaf ? '' : n.api.breaking ? 'violation' : 'added'}">${n.api.leaf ? 'sans risque' : n.api.breaking ? 'cassant' : 'ajout'}</span><span><code>${esc(n.id)}</code><br><span class="muted">${radiusText(n)}</span></span></li>`).join('')}</ul>` : ''; })()}
+      ${(() => { const mods = Object.values(D.nodes).filter(n => n.review && n.review.classes.length); return mods.length ? `<h3>Code modifié</h3><ul>${mods.map(n => { const c = n.review.counts; return `<li class="dep" data-node="${esc(n.id)}"><span class="tag ${n.status}">${STATUS_FR[n.status]}</span><code>${esc(n.id)}</code><span class="muted">+${c.added} ~${c.modified} −${c.removed}</span></li>`; }).join('')}</ul>` : ''; })()}
+      ${changedEdges.length ? `<h3>Dépendances modifiées</h3><ul>${changedEdges.map(e => `<li class="dep" data-edge="${esc(e.id)}"><span class="tag ${e.status}">${EDGE_FR[e.status]}</span><code>${esc(e.from)} → ${esc(e.to)}</code></li>`).join('')}</ul>` : '<h3>Dépendances</h3><p class="muted">Aucune dépendance ajoutée ou supprimée.</p>'}`;
+  } else if (selected.type === 'member') {
+    P.innerHTML = memberPanel(selected);
+  } else if (selected.type === 'class') {
+    P.innerHTML = classPanel(selected);
+  } else if (selected.type === 'node') {
+    const n = D.nodes[selected.id];
+    const out = Object.values(D.edges).filter(e => e.from === n.id), inc = Object.values(D.edges).filter(e => e.to === n.id);
+    const depList = (list, key) => list.length ? `<ul>${list.map(e => `<li class="dep" data-edge="${esc(e.id)}">${e.status !== 'unchanged' ? `<span class="tag ${e.status}">${EDGE_FR[e.status]}</span>` : ''}${violationsFor(e.id).length ? '<span class="tag violation">!</span>' : ''}<code>${esc(e[key])}</code><span class="muted">${e.weight || e.weightBefore}</span></li>`).join('')}</ul>` : '<p class="muted">Aucune</p>';
+    P.innerHTML = `<h2>${esc(isGradle() ? n.gradlePath : n.id)}</h2><div class="muted">${isGradle() ? `module Gradle${n.buildFile ? ' · <code>' + esc(n.buildFile) + '</code>' : ''} · ${n.files.length} fichier${n.files.length > 1 ? 's' : ''} Kotlin` : D.root ? esc(D.root) + '.' + esc(n.id) : ''} · <span class="tag ${n.status}">${STATUS_FR[n.status]}</span></div>
+      ${apiBlock(n)}
+      ${reviewBlock(n)}
+      ${n.filesAdded.length && n.status !== 'added' ? `<h3>Fichiers ajoutés</h3><ul>${n.filesAdded.map(f => `<li class="mono">${fileLink(f)}</li>`).join('')}</ul>` : ''}
+      ${n.filesRemoved.length && n.status !== 'removed' ? `<h3>Fichiers supprimés</h3><ul>${n.filesRemoved.map(f => `<li class="mono">${fileLink(f)}</li>`).join('')}</ul>` : ''}
+      <h3>Dépend de (${out.length})</h3>${depList(out, 'to')}
+      <h3>Utilisé par (${inc.length})</h3>${depList(inc, 'from')}
+      ${notesBlock('node', n.id)}`;
+  } else {
+    const e = D.edges[selected.id];
+    const vs = violationsFor(e.id);
+    const byFile = {};
+    for (const r of e.refs) (byFile[r.file] ||= []).push(r.import.split('.').pop());
+    P.innerHTML = `<h2><code>${esc(e.from)}</code> → <code>${esc(e.to)}</code></h2>
+      <div class="muted">Dépendance ${EDGE_FR[e.status]} · ${e.weight || e.weightBefore} import${(e.weight || e.weightBefore) > 1 ? 's' : ''}</div>
+      ${isGradle() ? `<div class="gradle-info">${e.gradle ? `Déclarée dans Gradle : <code>${esc((e.configs || []).join(', '))}</code>${!e.gradleBefore && e.status !== 'added' ? ' <span class="tag added">nouveau</span>' : ''}` : e.gradleBefore ? 'Déclaration Gradle <b>supprimée</b>' : 'Pas déclarée dans le <code>build.gradle</code> du module : la dépendance arrive par transitivité (<code>api</code>) ou par un plugin de convention.'}${e.gradle && !e.weight ? '<br>Déclarée mais <b>aucun import</b> ne l\'utilise : peut-être superflue.' : ''}</div>` : ''}
+      ${vs.map(v => `<div class="alert"><b>${v.rule === 'cycle' ? 'Cycle' : 'Règle violée : ' + esc(v.rule)}</b>${v.why ? '<br>' + esc(v.why) : ''}</div>`).join('')}
+      <h3>D'où vient cette dépendance</h3><ul>${Object.entries(byFile).map(([f, imps]) => `<li><span class="mono">${fileLink(f)}</span><br><span class="muted">${esc(f.split('/src/')[1] ? 'src/' + f.split('/src/')[1].split('/')[0] : '')} · ${imps.map(esc).join(', ')}</span></li>`).join('')}</ul>
+      ${notesBlock('edge', e.id)}`;
+  }
+  P.querySelectorAll('[data-edge]').forEach(li => li.addEventListener('click', () => select({ type: 'edge', id: li.dataset.edge }, true)));
+  P.querySelectorAll('[data-node]').forEach(li => li.addEventListener('click', () => select({ type: 'node', id: li.dataset.node })));
+  P.querySelectorAll('[data-ref-name]').forEach(r => r.addEventListener('click', () => select({ type: 'member', node: selected.node, cls: selected.cls, name: r.dataset.refName, kind: r.dataset.refKind })));
+  P.querySelectorAll('[data-goto-file]').forEach(b => b.addEventListener('click', () => {
+    const file = b.dataset.gotoFile, line = b.dataset.gotoLine, nodeId = selected.node;
+    reviewTab = 'files'; collapsedFiles.delete(file); select({ type: 'node', id: nodeId });
+    requestAnimationFrame(() => { const t = $('panel').querySelector(`[data-line^="${CSS.escape(file)}|"][data-line$="|${line}"]`); if (t) { t.scrollIntoView({ block: 'center', behavior: 'smooth' }); t.closest('.dl').classList.add('flash'); } });
+  }));
+  const om = $('openModule');
+  if (om) om.addEventListener('click', () => { const nodeId = selected.node; drill = ['comp', nodeId]; goTo(drill); });
+  const bb = $('blastBtn');
+  if (bb) bb.addEventListener('click', () => { const id = selected.id; blastPin = blastPin === id ? null : id; render(); requestAnimationFrame(() => fit(true)); });
+  P.querySelectorAll('[data-mem]').forEach(row => row.addEventListener('click', () => {
+    const id = row.dataset.mem; expanded.has(id) ? expanded.delete(id) : expanded.add(id); renderPanelKeepScroll();
+  }));
+  P.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => { reviewTab = b.dataset.tab; renderPanelKeepScroll(); }));
+  P.querySelectorAll('[data-file]').forEach(b => b.addEventListener('click', () => { const f = b.dataset.file; collapsedFiles.has(f) ? collapsedFiles.delete(f) : collapsedFiles.add(f); renderPanelKeepScroll(); }));
+  const ft = $('fullToggle');
+  if (ft) ft.addEventListener('click', () => { fullPanel = !fullPanel; renderPanelKeepScroll(); });
+  P.querySelectorAll('[data-showall]').forEach(b => b.addEventListener('click', () => {
+    const id = b.dataset.showall; showAll.has(id) ? showAll.delete(id) : showAll.add(id); renderPanelKeepScroll();
+  }));
+  P.querySelectorAll('[data-memadd]').forEach(b => {
+    const id = b.dataset.memadd;
+    const ta = P.querySelector(`textarea[data-memnote="${CSS.escape(id)}"]`);
+    const submit = () => {
+      const text = ta.value.trim(); if (!text) return;
+      const [nodeId, clsKey, memKey] = id.split('::');
+      const cls = D.nodes[nodeId].review.classes.find(c => c.key === clsKey);
+      const m = cls.members.find(x => x.key === memKey);
+      const label = (cls.kind === 'file' ? '' : cls.name + '.') + m.name;
+      addNote({ type: 'member', id, node: nodeId, label, signature: m.signature, file: cls.file, line: m.line }, text);
+      save(); refresh(); toast('Commentaire ajouté');
+    };
+    b.addEventListener('click', submit);
+    ta.addEventListener('keydown', ev => { if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) submit(); });
+  });
+  P.querySelectorAll('[data-file-link]').forEach(b => b.addEventListener('click', () => openFile(b.dataset.fileLink)));
+  wireComments(P, selected);
+}
+
+function addNote(target, text, extra = {}) {
+  S.notes.push({ id: 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), target, text, status: 'open', createdAt: new Date().toISOString(), rev: D.toInfo.label, ...(D.pr ? { pr: D.pr.number } : {}), ...extra });
+}
+/** Redraws the current screen where the reader left it. */
+function refresh() {
+  if (mode === 'triage') return render();
+  const sc = $('panel').scrollTop;
+  render();
+  $('panel').scrollTop = sc;
+}
+/** Comment forms, shared by the side panel and the triage reader. `target`: what #noteText is about. */
+function wireComments(P, target) {
+  P.querySelectorAll('[data-line]').forEach(b => b.addEventListener('click', () => {
+    const parts = b.dataset.line.split('|'), line = +parts.pop(), side = parts.pop(), file = parts.join('|');
+    lineDraft = lineDraft && lineDraft.key === b.dataset.line ? null : { key: b.dataset.line, file, side, line, text: lineDraft ? lineDraft.text : '' };
+    refresh();
+    const ta = $('lineText'); if (ta) ta.focus({ preventScroll: true });
+  }));
+  const submitOn = (button, ta, make) => {
+    const submit = () => {
+      const text = ta.value.trim(); if (!text) return;
+      make(text); ta.value = '';
+      save(); refresh(); toast('Commentaire ajouté');
+    };
+    button.addEventListener('click', submit);
+    ta.addEventListener('keydown', ev => { if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) submit(); });
+  };
+  const la = $('lineAdd');
+  if (la) {
+    const ta = $('lineText'), d = lineDraft;
+    const cancel = () => { lineDraft = null; refresh(); };
+    ta.addEventListener('input', () => { d.text = ta.value; });
+    ta.addEventListener('keydown', ev => { if (ev.key === 'Escape') { ev.stopPropagation(); cancel(); } });
+    $('lineCancel').addEventListener('click', cancel);
+    submitOn(la, ta, text => { addNote({ type: 'line', node: la.dataset.node || null, file: d.file, side: d.side, line: d.line, code: la.dataset.code }, text); lineDraft = null; });
+  }
+  P.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => {
+    const note = S.notes.find(n => n.id === b.dataset.id);
+    if (b.dataset.act === 'del') S.notes = S.notes.filter(n => n !== note);
+    else note.status = note.status === 'resolved' ? 'open' : 'resolved';
+    save(); refresh();
+  }));
+  P.querySelectorAll('[data-forward]').forEach(b => b.addEventListener('click', () => forward(b.dataset.forward)));
+  if ($('addNote')) submitOn($('addNote'), $('noteText'), text => addNote({ ...target }, text));
+}
+
+function ensureVisible(id) {
+  const p = mode === 'graph' ? { ...S.positions[id], w: NODE_W, h: NODE_H } : compRects[id];
+  if (!p) return;
+  const r = $('stage').getBoundingClientRect();
+  const x = p.x * view.k + view.x, y = p.y * view.k + view.y;
+  if (x < 10 || y < 10 || x + Math.min(p.w, 300) * view.k > r.width - 10 || y + Math.min(p.h, 200) * view.k > r.height - 10) {
+    view.x = r.width / 2 - (p.x + p.w / 2) * view.k;
+    view.y = r.height / 2 - (p.y + Math.min(p.h, 200) / 2) * view.k;
+    applyView();
+  }
+}
+
+function select(sel, center) {
+  selected = sel;
+  render();
+  if (sel && sel.type === 'node') requestAnimationFrame(() => ensureVisible(sel.id));
+  if (center && sel && sel.type === 'edge') {
+    const e = D.edges[sel.id], a = S.positions[e.from], b = S.positions[e.to];
+    const r = $('stage').getBoundingClientRect();
+    view.x = r.width / 2 - ((a.x + b.x) / 2 + NODE_W / 2) * view.k;
+    view.y = r.height / 2 - ((a.y + b.y) / 2 + NODE_H / 2) * view.k;
+    applyView();
+  }
+}
+
+// ---------- triage ----------
+// "Read" marks are personal: kept in the browser, never in the shared state.json.
+// They hold a fingerprint of the change, so a file edited again becomes unread.
+let current = null, seen = {}, shownPath = null;
+const LEVEL_FR = { read: 'À lire', skim: 'À survoler', mechanical: 'Mécanique' };
+const T = () => D.triage;
+const isSeen = f => seen[f.path] === f.fingerprint;
+const code = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
+const base = p => p.split('/').pop(), dir = p => p.split('/').slice(0, -1).join('/');
+const seenKey = () => 'archdiff:seen:' + D.repoName;
+const pl = (n, w) => plural(n, w);
+function loadSeen() { try { seen = JSON.parse(localStorage.getItem(seenKey()) || '{}'); } catch { seen = {}; } }
+function markSeen(files, on) {
+  for (const f of files) if (on) seen[f.path] = f.fingerprint; else delete seen[f.path];
+  try { localStorage.setItem(seenKey(), JSON.stringify(seen)); } catch {}
+  render();
+}
+const nums = f => f.binary ? 'binaire' : `<span class="plus">+${f.added}</span> <span class="minus">−${f.removed}</span>`;
+
+function fileRow(f, showWhy = true) {
+  const again = seen[f.path] && !isSeen(f);
+  const open = openNotes('file', f.path).length + lineNotes(f).filter(n => n.status !== 'resolved').length, gh = openThreads(f);
+  return `<div class="frow ${f.path === current ? 'on' : ''} ${isSeen(f) ? 'seen' : ''}" data-file="${esc(f.path)}" tabindex="0" title="${esc(f.path)}">
+    <input type="checkbox" ${isSeen(f) ? 'checked' : ''} aria-label="Lu : ${esc(base(f.path))}">
+    <div class="nm">${esc(base(f.path))}${again ? ' <span class="tag changed">modifié depuis ta lecture</span>' : ''}${open ? ` <span class="chip note" style="padding:0 7px" title="Tes commentaires">${open}</span>` : ''}${gh ? ` <span class="chip gh" title="Fils ouverts sur GitHub">GitHub ${gh}</span>` : ''}</div>
+    <div class="num">${nums(f)}</div>
+    ${showWhy ? `<div class="why">${code(f.reasons[0].text)}${f.reasons.length > 1 ? ` <span class="muted">· +${f.reasons.length - 1} raison${f.reasons.length > 2 ? 's' : ''}</span>` : ''}</div>` : ''}</div>`;
+}
+
+const opened = { read: true, skim: true, mechanical: false };
+function renderTriage() {
+  const s = T().summary, files = T().files, by = l => files.filter(f => f.level === l);
+  const todo = by('read'), done = todo.filter(isSeen).length;
+  const L = $('list'), top = L.scrollTop;
+  const pct = s.total.lines ? Math.round(100 * s.read.lines / s.total.lines) : 0;
+  let html = `<div class="summary">${D.pr ? `<div class="muted" style="margin:0 0 6px"><a href="${esc(D.pr.url)}" target="_blank" rel="noopener noreferrer" style="color:var(--focus)">PR ${D.pr.number}</a> · ${esc(D.pr.author)}${D.pr.state !== 'OPEN' ? ` · ${D.pr.state === 'MERGED' ? 'fusionnée' : 'fermée'}` : ''}<br>${esc(D.pr.title)}</div>` : ''}<div class="big">${!files.length ? 'Aucun fichier modifié' : todo.length ? (done === todo.length ? 'Tout ce qui est à lire est lu' : `${pl(todo.length - done, 'fichier')} à lire`) : 'Rien à lire de près'}</div>
+    ${files.length ? `<div class="muted">${s.read.lines} lignes sur ${s.total.lines} (${pct} %)${done && done < todo.length ? ` · ${pl(done, 'fichier')} déjà lu${done > 1 ? 's' : ''}` : ''}</div>
+    <div class="tbar" aria-hidden="true">${['read', 'skim', 'mechanical'].filter(l => s[l].files).map(l => `<i class="lv-${l}" style="flex:${Math.max(1, s[l].lines)}"></i>`).join('')}</div>
+    <div class="keys">${['read', 'skim', 'mechanical'].map(l => `<span><i class="lv-${l}"></i>${s[l].files} ${LEVEL_FR[l].toLowerCase()}${l === 'mechanical' && s[l].files > 1 ? 's' : ''}</span>`).join('')}</div>` : ''}
+    ${D.mergeBaseOf ? `<div class="muted" style="margin-top:8px">Comparé à l'ancêtre commun avec <code>${esc(D.mergeBaseOf)}</code>.</div>` : ''}
+    ${D.prWarning ? `<div class="alert">Commentaires GitHub non lus. ${code(D.prWarning)}</div>` : ''}
+    ${D.rulesChange === 'modified' || D.rulesChange === 'removed' ? `<div class="alert"><b>Règles ${D.rulesChange === 'removed' ? 'supprimées' : 'modifiées'} dans ce diff.</b> Celles de la base restent appliquées.</div>` : ''}</div>`;
+  for (const l of ['read', 'skim', 'mechanical']) {
+    const fs = by(l);
+    if (!fs.length) continue;
+    html += `<details data-level="${l}" ${opened[l] ? 'open' : ''}><summary>${LEVEL_FR[l]} <span class="muted">${fs.filter(isSeen).length}/${fs.length} · ${s[l].lines} lignes</span></summary>`;
+    if (l !== 'mechanical') html += fs.map(f => fileRow(f)).join('');
+    else {
+      const g = new Map();
+      for (const f of fs) { if (!g.has(f.group)) g.set(f.group, []); g.get(f.group).push(f); }
+      for (const [name, xs] of g) html += `<div class="fgroup">${code(name)} <span class="muted">(${xs.length})</span></div>${xs.map(f => fileRow(f, false)).join('')}`;
+    }
+    html += '</details>';
+  }
+  const e = elsewhere(), rest = e.talk.length + e.threads.length + e.notes.length;
+  if (rest) html += `<div class="frow ${current === TALK ? 'on' : ''}" id="talkRow" tabindex="0" style="border-top:1px solid var(--line);padding:12px 16px"><div></div><div class="nm">${D.pr ? 'Discussion' : 'Autres commentaires'}</div><div class="num">${rest}</div></div>`;
+  L.innerHTML = html;
+  if (rest) { const go = () => { current = TALK; renderTriage(); }; $('talkRow').addEventListener('click', go); $('talkRow').addEventListener('keydown', ev => { if (ev.key === 'Enter') go(); }); }
+  L.scrollTop = top;
+  L.querySelectorAll('details').forEach(d => d.addEventListener('toggle', () => { opened[d.dataset.level] = d.open; }));
+  L.querySelectorAll('[data-file]').forEach(row => {
+    const f = files.find(x => x.path === row.dataset.file);
+    row.querySelector('input').addEventListener('click', ev => { ev.stopPropagation(); markSeen([f], ev.target.checked); });
+    row.addEventListener('click', () => openFile(f.path));
+    row.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target === row) openFile(f.path); });
+  });
+  renderReader();
+}
+
+// ---------- comments on lines, and those read from GitHub ----------
+const threadsOf = f => (D.pr ? D.pr.threads.filter(t => t.path === f.path || t.path === f.oldPath) : []);
+const openThreads = f => threadsOf(f).filter(t => !t.resolved).length;
+const lineNotes = f => S.notes.filter(n => visible(n) && n.target.type === 'line' && (n.target.file === f.path || n.target.file === f.oldPath));
+
+/** Where a line note belongs now: same line, else the nearest line with the same text, else nowhere. */
+function anchorOf(f, t) {
+  const same = t.code === undefined ? () => true : l => l.s === t.code;
+  let best = null;
+  for (const h of f.hunks) for (const l of h.lines) {
+    const n = l[t.side === 'old' ? 'o' : 'n'];
+    if (n === undefined || !same(l)) continue;
+    if (best === null || Math.abs(n - t.line) < Math.abs(best - t.line)) best = n;
+  }
+  // A blank or a lone brace is everywhere: only trust it where it was.
+  if (best !== t.line && t.code !== undefined && !/\w/.test(t.code)) return null;
+  return best;
+}
+
+const forwarded = id => S.notes.find(n => n.github && n.github.thread === id);
+function forward(id) {
+  const done = forwarded(id);
+  if (done) S.notes = S.notes.filter(n => n !== done);
+  else {
+    const t = D.pr.threads.find(x => x.id === id), f = T().files.find(x => x.path === t.path || x.oldPath === t.path);
+    const text = t.comments.map(c => `${c.author} : ${c.body}`).join('\n');
+    const row = t.line && f?.hunks.flatMap(h => h.lines).find(l => (t.side === 'old' ? l.o : l.n) === t.line);
+    const node = f?.module || null, github = { thread: id, url: t.comments[0].url };
+    addNote(t.line ? { type: 'line', node, file: t.path, side: t.side, line: t.line, ...(row ? { code: row.s } : {}) } : { type: 'file', node, id: t.path }, text, { github });
+  }
+  save(); refresh(); toast(done ? 'Retiré de la liste pour l\'agent' : 'Ajouté à la liste pour l\'agent');
+}
+const message = c => `<div class="msg"><div class="who"><b>${esc(c.author)}</b> · ${when(c.at)}${c.review === 'APPROVED' ? ' · a approuvé' : c.review === 'CHANGES_REQUESTED' ? ' · demande des changements' : ''}</div><p>${code(c.body)}</p></div>`;
+function threadCard(t, where = '') {
+  const inner = `${where ? `<div class="anchor">${where}</div>` : ''}${t.comments.map(message).join('')}${t.missing > 0 ? `<p class="muted">et ${pl(t.missing, 'réponse')} de plus sur GitHub</p>` : ''}
+    <div class="meta"><button class="lnk" data-forward="${esc(t.id)}">${forwarded(t.id) ? 'Ne plus transmettre à l\'agent' : 'Transmettre à l\'agent'}</button>${t.comments[0].url ? `<a href="${esc(t.comments[0].url)}" target="_blank" rel="noopener noreferrer">Voir sur GitHub</a>` : ''}</div>`;
+  return t.resolved ? `<details class="thread"><summary>Résolu sur GitHub · ${esc(t.comments[0].author)}</summary>${inner}</details>` : `<div class="thread">${inner}</div>`;
+}
+
+/** Splits what targets a file between the lines on screen and the rest. */
+function placeComments(f) {
+  const at = new Map(), loose = [];
+  const put = (side, line, html) => { const k = side + line; at.set(k, (at.get(k) || '') + html); };
+  const shown = new Set(f.hunks.flatMap(h => h.lines.flatMap(l => [l.o !== undefined && 'old' + l.o, l.n !== undefined && 'new' + l.n])));
+  for (const t of threadsOf(f)) {
+    if (t.line && shown.has(t.side + t.line)) put(t.side, t.line, threadCard(t, t.startLine && t.startLine !== t.line ? `Lignes ${t.startLine} à ${t.line}` : ''));
+    else loose.push(threadCard(t, t.outdated ? `Sur une version précédente${t.originalLine ? `, ligne ${t.originalLine}` : ''}` : t.line ? `Ligne ${t.line}` : ''));
+  }
+  for (const n of lineNotes(f)) {
+    const line = anchorOf(f, n.target);
+    if (line !== null) put(n.target.side, line, noteCard(n));
+    else loose.push(`<div class="anchor">Ligne ${n.target.line}, qui a changé depuis${n.target.code ? ` : <code>${esc(n.target.code.trim())}</code>` : ''}</div>${noteCard(n)}`);
+  }
+  return { at, loose: loose.join('') };
+}
+/** Comments with no file on screen: the PR conversation, and files outside the diff. */
+function elsewhere() {
+  const known = new Set(T().files.flatMap(f => [f.path, f.oldPath]));
+  return {
+    talk: D.pr ? D.pr.talk : [],
+    threads: D.pr ? D.pr.threads.filter(t => !known.has(t.path)) : [],
+    notes: S.notes.filter(n => visible(n) && (n.target.type === 'file' || n.target.type === 'line') && !known.has(n.target.file || n.target.id)),
+  };
+}
+const TALK = ':talk'; // not a valid path in the list, so it cannot clash with a file
+
+function renderReader() {
+  const R = $('reader'), files = T().files;
+  if (current === TALK) return renderTalk(R);
+  const f = files.find(x => x.path === current);
+  if (!f) { R.innerHTML = `<div class="inner"><p class="muted">${files.length ? 'Choisis un fichier dans la liste.' : 'Les deux révisions sont identiques.'}</p></div>`; return; }
+  const draft = shownPath === f.path && $('noteText') ? $('noteText').value : '';
+  const top = shownPath === f.path ? R.scrollTop : 0;
+  const { loose } = placeComments(f);
+  const status = { A: 'nouveau', D: 'supprimé', R: 'déplacé', M: 'modifié', T: 'modifié' }[f.status];
+  const api = [...f.api.changed, ...f.api.removed, ...(f.status === 'A' ? [] : f.api.added)];
+  R.innerHTML = `<div class="inner"><div class="top"><div style="min-width:0"><h2>${esc(base(f.path))}</h2>
+      <div class="muted" style="word-break:break-all">${esc(dir(f.path))} · ${status} · ${nums(f)}${f.module ? ` · <button class="lnk" id="toModule">${esc(f.module)}</button>` : ''}</div></div>
+      <button class="btn ${isSeen(f) ? '' : 'primary'}" id="toggleSeen" style="flex-shrink:0" title="Touche V">${isSeen(f) ? 'Marquer non lu' : 'Lu, suivant'}</button></div>
+    ${f.oldPath ? `<div class="muted">Avant : <code>${esc(f.oldPath)}</code></div>` : ''}
+    <h3>${LEVEL_FR[f.level]}, parce que</h3>
+    <ul class="reasons" style="margin-top:0">${f.reasons.map(r => `<li class="${r.level}">${code(r.text)}</li>`).join('')}</ul>
+    ${api.length ? `<h3>Signatures publiques</h3>${api.slice(0, 20).map(a => `${a.before ? `<div class="sig d">− ${esc(a.before)}</div>` : ''}${a.after ? `<div class="sig a">+ ${esc(a.after)}</div>` : ''}`).join('')}${api.length > 20 ? `<p class="muted">et ${api.length - 20} de plus</p>` : ''}` : ''}
+    ${f.usedBy.length ? `<details class="users"><summary>Utilisé par ${pl(f.usedBy.length, 'fichier')}${f.outside ? `, dont ${f.outside} hors du diff` : ''}</summary><ul>${f.usedBy.map(u => `<li>${files.some(x => x.path === u) ? `<button class="lnk" data-go="${esc(u)}">${esc(base(u))}</button>` : esc(base(u))} <span style="color:var(--ink-3)">${esc(dir(u).replace(/^.*\/(kotlin|java)\//, ''))}</span></li>`).join('')}</ul></details>` : ''}
+    ${f.tests.length ? `<h3>Tests du diff qui l'utilisent</h3>${f.tests.map(u => `<div><button class="lnk" data-go="${esc(u)}">${esc(base(u))}</button></div>`).join('')}` : ''}
+    <h3>Diff</h3>${hunksHtml(f, f.module)}
+    ${notesBlock('file', f.path, loose)}</div>`;
+  shownPath = f.path;
+  R.scrollTop = top;
+  $('noteText').value = draft;
+  $('toggleSeen').onclick = () => toggleSeen(f);
+  if ($('toModule')) $('toModule').onclick = () => { setMode(boardMode); if (boardMode === 'comp') drill = []; select({ type: 'node', id: f.module }); };
+  R.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => openFile(b.dataset.go)));
+  wireComments(R, { type: 'file', node: f.module, id: f.path });
+}
+function renderTalk(R) {
+  const e = elsewhere();
+  shownPath = TALK;
+  R.innerHTML = `<div class="inner"><h2>${D.pr ? 'Discussion' : 'Autres commentaires'}</h2>
+    ${D.pr ? `<div class="muted">${esc(D.pr.title)}</div>` : ''}
+    ${e.talk.length ? `<div style="margin-top:14px">${e.talk.map(c => `<div class="thread">${message(c)}${c.url ? `<div class="meta"><a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">Voir sur GitHub</a></div>` : ''}</div>`).join('')}</div>` : ''}
+    ${e.threads.length || e.notes.length ? `<h3>Sur des fichiers absents de ce diff</h3>${e.threads.map(t => threadCard(t, `<code>${esc(t.path)}</code>`)).join('')}<div class="notes">${e.notes.map(n => `<div class="anchor"><code>${esc(n.target.file || n.target.id)}</code></div>${noteCard(n)}`).join('')}</div>` : ''}</div>`;
+  R.scrollTop = 0;
+  wireComments(R, null);
+}
+function openFile(path) {
+  if (lineDraft && lineDraft.file !== path) lineDraft = null;
+  current = path;
+  const f = T().files.find(x => x.path === path);
+  if (f) opened[f.level] = true;
+  if (mode !== 'triage') return setMode('triage');
+  renderTriage();
+  $('list').querySelector('.frow.on')?.scrollIntoView({ block: 'nearest' });
+}
+function toggleSeen(f) {
+  if (isSeen(f)) return markSeen([f], false);
+  // Next unread file, looking first at what must be read.
+  const files = T().files, i = files.indexOf(f);
+  const next = [...files.slice(i + 1), ...files.slice(0, i)].filter(x => x.level !== 'mechanical' && !isSeen(x)).sort((a, b) => (b.level === 'read') - (a.level === 'read'))[0];
+  if (next) current = next.path;
+  markSeen([f], true);
+  if (next) openFile(next.path); else toast('Tout est lu');
+}
+function step(d) {
+  const vis = T().files.filter(f => opened[f.level]);
+  if (!vis.length) return;
+  const i = vis.findIndex(f => f.path === current);
+  openFile(vis[Math.max(0, Math.min(vis.length - 1, i + d))].path);
+}
+// ---------- interaction ----------
+function markNarrow() { const st = $('stage'); st.classList.toggle('narrow', st.clientWidth < 1000); }
+function applyView() {
+  markNarrow();
+  $('world').setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.k})`);
+  // Dot grid follows pan and zoom, like a whiteboard.
+  const gs = 24 * view.k, pat = $('grid');
+  pat.setAttribute('width', gs); pat.setAttribute('height', gs);
+  pat.querySelector('circle').setAttribute('cx', 1); pat.querySelector('circle').setAttribute('cy', 1);
+  pat.setAttribute('patternTransform', `translate(${view.x % gs},${view.y % gs})`);
+  $('gridbg').removeAttribute('transform');
+  const pct = $('zPct'); if (pct) pct.textContent = Math.round(view.k * 100) + ' %';
+  updateMinimapViewport();
+}
+function toWorld(cx, cy) { const r = $('svg').getBoundingClientRect(); return [(cx - r.left - view.x) / view.k, (cy - r.top - view.y) / view.k]; }
+
+function attachDrag(g, id) {
+  g.addEventListener('pointerdown', ev => {
+    ev.stopPropagation();
+    const start = toWorld(ev.clientX, ev.clientY), p0 = { ...S.positions[id] };
+    let moved = false;
+    g.setPointerCapture(ev.pointerId);
+    const move = e2 => {
+      const w = toWorld(e2.clientX, e2.clientY);
+      const dx = w[0] - start[0], dy = w[1] - start[1];
+      if (!moved && Math.hypot(dx, dy) < 3) return;
+      moved = true; g.classList.add('dragging');
+      S.positions[id] = { x: Math.round(p0.x + dx), y: Math.round(p0.y + dy) };
+      g.setAttribute('transform', `translate(${S.positions[id].x},${S.positions[id].y})`);
+      redrawEdgesSoon();
+    };
+    const up = () => {
+      g.removeEventListener('pointermove', move); g.removeEventListener('pointerup', up);
+      if (moved) { save(); render(); } else select({ type: 'node', id });
+    };
+    g.addEventListener('pointermove', move); g.addEventListener('pointerup', up);
+  });
+}
+let raf = 0;
+function redrawEdgesSoon() { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; renderLinks(); }); }
+
+// ---------- Miro-like navigation ----------
+// Trackpad: two-finger scroll pans, pinch (ctrlKey wheel) zooms. Mouse wheel zooms.
+// Space + drag or middle-button drag pans from anywhere, even over boxes. Touch: one finger pans, two pinch.
+const ZMIN = 0.08, ZMAX = 3;
+let spaceDown = false, anim = 0;
+function zoomAt(k, mx, my) {
+  k = Math.min(ZMAX, Math.max(ZMIN, k));
+  view.x = mx - (mx - view.x) * k / view.k; view.y = my - (my - view.y) * k / view.k; view.k = k;
+  applyView();
+}
+function animateTo(target, ms = 220) {
+  cancelAnimationFrame(anim);
+  const from = { ...view }, t0 = performance.now();
+  const step = t => {
+    const p = Math.min(1, (t - t0) / ms), e = 1 - Math.pow(1 - p, 3);
+    view = { x: from.x + (target.x - from.x) * e, y: from.y + (target.y - from.y) * e, k: from.k + (target.k - from.k) * e };
+    applyView();
+    if (p < 1) anim = requestAnimationFrame(step);
+  };
+  anim = requestAnimationFrame(step);
+}
+function zoomBy(f) {
+  const r = $('svg').getBoundingClientRect(), mx = r.width / 2, my = r.height / 2;
+  const k = Math.min(ZMAX, Math.max(ZMIN, view.k * f));
+  animateTo({ k, x: mx - (mx - view.x) * k / view.k, y: my - (my - view.y) * k / view.k });
+}
+function isMouseWheel(ev) {
+  // Mouse wheels send whole "lines" or big integer steps on one axis; trackpads send small, smooth, often 2-axis deltas.
+  if (ev.deltaMode === 1) return true;
+  return ev.deltaX === 0 && Math.abs(ev.deltaY) >= 40 && Number.isInteger(ev.deltaY);
+}
+function startPan(ev, svg) {
+  const sx = ev.clientX, sy = ev.clientY, v0 = { ...view };
+  let moved = false;
+  cancelAnimationFrame(anim);
+  svg.classList.add('panning'); svg.setPointerCapture(ev.pointerId);
+  const move = e2 => { if (Math.hypot(e2.clientX - sx, e2.clientY - sy) > 3) moved = true; view.x = v0.x + e2.clientX - sx; view.y = v0.y + e2.clientY - sy; applyView(); };
+  const up = () => { svg.classList.remove('panning'); svg.removeEventListener('pointermove', move); svg.removeEventListener('pointerup', up); svg.removeEventListener('pointercancel', up); return moved; };
+  svg.addEventListener('pointermove', move); svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
+  return () => moved;
+}
+function initPanZoom() {
+  const svg = $('svg');
+  const touches = new Map();
+  let pinch = null;
+  svg.addEventListener('mousedown', ev => { if (ev.button === 1) ev.preventDefault(); }); // no browser autoscroll
+  // Capture phase: space/middle-button pans even when the pointer is over a box.
+  svg.addEventListener('pointerdown', ev => {
+    if (ev.pointerType === 'touch') {
+      touches.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      if (touches.size === 2) {
+        const [a, b] = [...touches.values()];
+        pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, v: { ...view } };
+        ev.stopPropagation(); ev.preventDefault();
+      }
+      return;
+    }
+    if (spaceDown || ev.button === 1) { ev.stopPropagation(); ev.preventDefault(); startPan(ev, svg); }
+  }, true);
+  svg.addEventListener('pointermove', ev => {
+    if (!touches.has(ev.pointerId)) return;
+    touches.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (pinch && touches.size === 2) {
+      const [a, b] = [...touches.values()], r = svg.getBoundingClientRect();
+      const d = Math.hypot(a.x - b.x, a.y - b.y), cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+      const k = Math.min(ZMAX, Math.max(ZMIN, pinch.v.k * d / pinch.d));
+      const ox = pinch.cx - r.left, oy = pinch.cy - r.top;
+      view = { k, x: ox - (ox - pinch.v.x) * k / pinch.v.k + (cx - pinch.cx), y: oy - (oy - pinch.v.y) * k / pinch.v.k + (cy - pinch.cy) };
+      applyView();
+    }
+  });
+  const endTouch = ev => { touches.delete(ev.pointerId); if (touches.size < 2) pinch = null; };
+  svg.addEventListener('pointerup', endTouch); svg.addEventListener('pointercancel', endTouch);
+  svg.addEventListener('pointerdown', ev => {
+    if (ev.target.closest('.node, .edge, .fold, .fhit, .comp') || pinch) return;
+    const moved = startPan(ev, svg);
+    const deselect = () => { svg.removeEventListener('pointerup', deselect); if (!moved() && selected) { selected = null; render(); } };
+    svg.addEventListener('pointerup', deselect);
+  });
+  svg.addEventListener('wheel', ev => {
+    ev.preventDefault();
+    cancelAnimationFrame(anim);
+    const r = svg.getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top;
+    if (ev.ctrlKey || ev.metaKey || (navMode === 'mouse') || (navMode === 'auto' && isMouseWheel(ev))) {
+      // Pinch on a trackpad arrives as ctrl+wheel with small deltas: scale them up.
+      const dz = ev.ctrlKey && !isMouseWheel(ev) ? ev.deltaY * 0.01 : ev.deltaY * 0.0015;
+      zoomAt(view.k * Math.exp(-dz), mx, my);
+    } else {
+      view.x -= ev.shiftKey && !ev.deltaX ? ev.deltaY : ev.deltaX;
+      view.y -= ev.shiftKey && !ev.deltaX ? 0 : ev.deltaY;
+      applyView();
+    }
+  }, { passive: false });
+  // Keyboard: space to pan, arrows to move, +/- to zoom, 0 = 100 %, Shift+1 = everything.
+  const typing = () => /^(TEXTAREA|INPUT|SELECT)$/.test(document.activeElement.tagName);
+  addEventListener('keydown', ev => {
+    if (typing() || mode === 'triage') return;
+    if (ev.code === 'Space') { if (!spaceDown) { spaceDown = true; svg.classList.add('space'); } ev.preventDefault(); return; }
+    const step = ev.shiftKey ? 400 : 120;
+    const moves = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] };
+    if (moves[ev.key] && !ev.metaKey && !ev.ctrlKey && !ev.altKey) { ev.preventDefault(); animateTo({ ...view, x: view.x + moves[ev.key][0], y: view.y + moves[ev.key][1] }, 160); return; }
+    if ((ev.key === '+' || ev.key === '=') && !ev.metaKey && !ev.ctrlKey) { ev.preventDefault(); zoomBy(1.25); return; }
+    if ((ev.key === '-' || ev.key === '_') && !ev.metaKey && !ev.ctrlKey) { ev.preventDefault(); zoomBy(0.8); return; }
+    if (ev.key === '0' && !ev.metaKey && !ev.ctrlKey) { ev.preventDefault(); zoomBy(1 / view.k); return; }
+    if ((ev.key === '!' || ev.code === 'Digit1') && ev.shiftKey) { ev.preventDefault(); fit(true); return; }
+  });
+  addEventListener('keyup', ev => { if (ev.code === 'Space') { spaceDown = false; svg.classList.remove('space'); } });
+  addEventListener('blur', () => { spaceDown = false; svg.classList.remove('space'); });
+
+  $('zIn').onclick = () => zoomBy(1.25);
+  $('zOut').onclick = () => zoomBy(0.8);
+  $('zPct').onclick = () => zoomBy(1 / view.k);
+  $('zFit').onclick = () => fit(true);
+  $('zNav').onclick = () => {
+    navMode = { auto: 'trackpad', trackpad: 'mouse', mouse: 'auto' }[navMode];
+    try { localStorage.setItem('archdiff:nav', navMode); } catch {}
+    syncNav(); toast(NAV_FR[navMode]);
+  };
+  initMinimap();
+  syncNav();
+}
+let navMode = 'auto';
+try { navMode = localStorage.getItem('archdiff:nav') || 'auto'; } catch {}
+const NAV_FR = { auto: 'Navigation automatique (souris ou trackpad détecté)', trackpad: 'Trackpad : deux doigts pour se déplacer, pincer pour zoomer', mouse: 'Souris : molette pour zoomer, glisser pour se déplacer' };
+function syncNav() { const b = $('zNav'); b.textContent = { auto: 'Auto', trackpad: 'Trackpad', mouse: 'Souris' }[navMode]; b.title = NAV_FR[navMode] + ' — cliquer pour changer'; }
+
+// ---------- minimap ----------
+const MM_W = 200, MM_H = 130;
+let mmBox = null;
+function worldBox() {
+  const parts = [$('layers'), $('nodes'), $('edges')].map(g => { try { return g.getBBox(); } catch { return null; } }).filter(b => b && b.width);
+  if (!parts.length) return null;
+  const x = Math.min(...parts.map(b => b.x)), y = Math.min(...parts.map(b => b.y));
+  return { x, y, w: Math.max(...parts.map(b => b.x + b.width)) - x, h: Math.max(...parts.map(b => b.y + b.height)) - y };
+}
+function renderMinimap() {
+  const mm = $('minimap'); if (!mm) return;
+  const box = worldBox();
+  const g = $('mmContent'); g.textContent = '';
+  if (!box) { mmBox = null; return; }
+  const pad = 0.04 * Math.max(box.w, box.h);
+  const W = box.w + 2 * pad, H = box.h + 2 * pad, sc = Math.min(MM_W / W, MM_H / H);
+  mmBox = { x: box.x - pad, y: box.y - pad, sc, ox: (MM_W - W * sc) / 2, oy: (MM_H - H * sc) / 2 };
+  const T = (x, y) => [mmBox.ox + (x - mmBox.x) * sc, mmBox.oy + (y - mmBox.y) * sc];
+  // Frames, then boxes, using the same colours as the board.
+  $('layers').querySelectorAll('rect.fr').forEach(r => {
+    const x = +r.getAttribute('x'), y = +r.getAttribute('y'), [a, b] = T(x, y);
+    el('rect', { x: a, y: b, width: +r.getAttribute('width') * sc, height: +r.getAttribute('height') * sc, rx: 2, fill: r.getAttribute('fill'), stroke: r.getAttribute('stroke'), 'stroke-width': 0.6 }, g);
+  });
+  const rects = mode === 'graph'
+    ? Object.values(D.nodes).filter(visibleNode).map(n => ({ ...S.positions[n.id], w: NODE_W, h: NODE_H, st: n.status }))
+    : Object.entries(compRects).map(([id, r]) => ({ ...r, st: D.nodes[id] ? D.nodes[id].status : '' }));
+  for (const r of rects) {
+    const [a, b] = T(r.x, r.y);
+    el('rect', { x: a, y: b, width: Math.max(1.5, r.w * sc), height: Math.max(1.5, r.h * sc), fill: r.st === 'added' ? 'var(--added)' : r.st === 'removed' ? 'var(--removed)' : r.st === 'changed' ? 'var(--changed)' : 'var(--ink-3)', opacity: r.st && r.st !== 'unchanged' ? 0.9 : 0.35 }, g);
+  }
+  updateMinimapViewport();
+}
+function updateMinimapViewport() {
+  const v = $('mmView'); if (!v || !mmBox) { if (v) v.setAttribute('width', 0); return; }
+  const r = $('svg').getBoundingClientRect();
+  const x0 = -view.x / view.k, y0 = -view.y / view.k, w = r.width / view.k, h = r.height / view.k;
+  v.setAttribute('x', mmBox.ox + (x0 - mmBox.x) * mmBox.sc); v.setAttribute('y', mmBox.oy + (y0 - mmBox.y) * mmBox.sc);
+  v.setAttribute('width', w * mmBox.sc); v.setAttribute('height', h * mmBox.sc);
+}
+function initMinimap() {
+  const mm = $('minimap');
+  const moveTo = ev => {
+    if (!mmBox) return;
+    const b = mm.getBoundingClientRect(), r = $('svg').getBoundingClientRect();
+    const wx = mmBox.x + (ev.clientX - b.left - mmBox.ox) / mmBox.sc, wy = mmBox.y + (ev.clientY - b.top - mmBox.oy) / mmBox.sc;
+    view.x = r.width / 2 - wx * view.k; view.y = r.height / 2 - wy * view.k; applyView();
+  };
+  mm.addEventListener('pointerdown', ev => {
+    ev.stopPropagation(); cancelAnimationFrame(anim);
+    mm.setPointerCapture(ev.pointerId); moveTo(ev);
+    const mv = e2 => moveTo(e2), up = () => { mm.removeEventListener('pointermove', mv); mm.removeEventListener('pointerup', up); };
+    mm.addEventListener('pointermove', mv); mm.addEventListener('pointerup', up);
+  });
+  $('mmToggle').onclick = () => { const st = $('stage'); st.classList.toggle('no-mm'); try { localStorage.setItem('archdiff:mm', st.classList.contains('no-mm') ? '0' : '1'); } catch {} };
+  try { if (localStorage.getItem('archdiff:mm') === '0') $('stage').classList.add('no-mm'); } catch {}
+}
+function fit(animated) {
+  let minX, minY, maxX, maxY;
+  if (mode === 'graph') {
+    const ids = Object.values(D.nodes).filter(visibleNode).map(n => n.id);
+    if (!ids.length) return;
+    const xs = ids.map(i => S.positions[i].x), ys = ids.map(i => S.positions[i].y);
+    minX = Math.min(...xs); minY = Math.min(...ys) - 30; maxX = Math.max(...xs) + NODE_W; maxY = Math.max(...ys) + NODE_H;
+  } else {
+    const parts = [$('layers'), $('nodes')].map(g => g.getBBox()).filter(b => b.width);
+    if (!parts.length) return;
+    minX = Math.min(...parts.map(b => b.x)); minY = Math.min(...parts.map(b => b.y)) - 10;
+    maxX = Math.max(...parts.map(b => b.x + b.width)); maxY = Math.max(...parts.map(b => b.y + b.height));
+  }
+  const r = $('stage').getBoundingClientRect();
+  const k = Math.min(mode === 'graph' ? 1.3 : 1.6, Math.max(0.2, Math.min((r.width - 60) / (maxX - minX), (r.height - 90) / (maxY - minY))));
+  const target = { k, x: (r.width - (maxX - minX) * k) / 2 - minX * k, y: 30 + (r.height - 60 - (maxY - minY) * k) / 2 - minY * k };
+  if (animated) animateTo(target); else { view = target; applyView(); }
+}
+
+const inlineCode = s => (s.includes('`') ? `\`\` ${s} \`\`` : `\`${s}\``);
+function notesMarkdown() {
+  const list = S.notes.filter(n => mine(n) && n.status !== 'resolved');
+  if (!list.length) return '';
+  let md = `# Commentaires de review — ${D.repoName} (${D.fromInfo.label} → ${D.toInfo.label})\n\n`;
+  md += `${isGradle() ? 'Les modules sont les modules Gradle du projet.' : `Les modules sont des packages Kotlin sous \`${D.root}\`.`} Traite chaque point, puis relance archdiff pour vérifier.\n\n`;
+  for (const n of list) {
+    const t = n.target, e = t.type === 'edge' ? D.edges[t.id] : null;
+    let line = t.line;
+    if (t.type === 'line') { const f = T().files.find(x => x.path === t.file || x.oldPath === t.file); line = (f && anchorOf(f, t)) ?? t.line; }
+    const where = t.type === 'edge' ? `Dépendance \`${t.id.replace('->', ' → ')}\``
+      : t.type === 'line' ? `\`${t.file}\` ligne ${line}${t.side === 'old' ? ' (ancienne version)' : ''}`
+      : t.type === 'member' ? `\`${t.label}\` (\`${t.file}\` ligne ${t.line}, \`${t.signature}\`)`
+      : t.type === 'class' ? `Classe \`${t.cls}\`` : t.type === 'file' ? `Fichier \`${t.id}\`` : `Module \`${t.id}\``;
+    // GitHub text is quoted, so it cannot pose as the reviewer's own words.
+    md += `- **${where}** : ${n.github ? `commentaire GitHub transmis par le relecteur\n${n.text.split('\n').map(l => `  > ${l}`).join('\n')}` : n.text.split('\n').join('\n  ')}\n`;
+    if (t.type === 'line' && t.code) md += `  - code visé : ${inlineCode(t.code.trim())}\n`;
+    if (e) md += [...new Set(e.refs.map(r => r.file))].map(f => `  - vient de \`${f}\`\n`).join('');
+  }
+  return md;
+}
+
+let boardMode = 'comp'; // the diagram to come back to
+let setMode = () => {};
+
+async function boot() {
+  try { await load(); } catch (e) { document.body.innerHTML = `<div id="err">Impossible de charger le diff : ${esc(e.message)}</div>`; return; }
+  const hadPositions = Object.keys(S.positions).length > 0;
+  const st = D.stats;
+  try { boardMode = localStorage.getItem('archdiff:mode') === 'graph' ? 'graph' : 'comp'; } catch {}
+  try { collapseArrows = localStorage.getItem('archdiff:collapse') === '1'; } catch {}
+  const hasChanges = !!(st.nodesAdded || st.nodesRemoved || st.edgesAdded || st.edgesRemoved || D.violations.length || Object.values(D.nodes).some(n => n.status !== 'unchanged'));
+  onlyChanges = hasChanges;
+  impact = hasChanges;
+  const syncCheck = () => { $('onlyChanges').checked = boardMode === 'comp' ? impact : onlyChanges; $('onlyLabel').textContent = boardMode === 'comp' ? 'Impact seulement' : 'Changements seulement'; };
+  syncCheck();
+  const syncTools = () => {
+    $('triage').hidden = mode !== 'triage';
+    document.querySelectorAll('[data-board]').forEach(x => { x.hidden = mode === 'triage'; });
+    if (mode === 'triage') document.body.classList.remove('full-review');
+    $('modeTriage').classList.toggle('on', mode === 'triage'); $('modeComp').classList.toggle('on', mode === 'comp'); $('modeGraph').classList.toggle('on', mode === 'graph');
+    $('collapse').style.display = mode === 'comp' ? '' : 'none'; $('collapse').classList.toggle('on', collapseArrows);
+    $('relayout').title = mode === 'comp' ? 'Remettre les boîtes à leur place automatique' : 'Replacer les modules par couche';
+    document.querySelector('.hint').textContent = (mode === 'comp' ? 'Double-clic : ouvrir · Échap : remonter · ' : 'Clic : détails · ') + 'Espace + glisser : se déplacer · Pincer : zoomer · Shift+1 : tout voir';
+  };
+  setMode = m => {
+    mode = m;
+    if (m !== 'triage') { boardMode = m; try { localStorage.setItem('archdiff:mode', m); } catch {} }
+    drill = []; selected = null; syncTools(); syncCheck(); render();
+    if (m !== 'triage') requestAnimationFrame(() => fit());
+  };
+  $('modeTriage').onclick = () => setMode('triage');
+  $('modeComp').onclick = () => setMode('comp');
+  $('modeGraph').onclick = () => setMode('graph');
+  $('collapse').onclick = () => { collapseArrows = !collapseArrows; try { localStorage.setItem('archdiff:collapse', collapseArrows ? '1' : '0'); } catch {} syncTools(); drawCompLinks(); };
+  syncTools();
+  autoLayout(false);
+  if (!hadPositions) save();
+  initPanZoom();
+  loadSeen();
+  current = (T().files.find(f => f.level === 'read' && !isSeen(f)) || T().files[0])?.path || null;
+  setMode('triage');
+  $('fit').onclick = () => fit(true);
+  $('relayout').onclick = () => { if (mode === 'comp') S.cpos = {}; else autoLayout(true); save(); render(); fit(); };
+  $('onlyChanges').onchange = ev => { if (mode === 'comp') impact = ev.target.checked; else onlyChanges = ev.target.checked; render(); requestAnimationFrame(fit); };
+  $('copyNotes').onclick = async () => {
+    const md = notesMarkdown();
+    if (!md) return toast('Aucun commentaire ouvert');
+    try { await navigator.clipboard.writeText(md); toast('Copié, colle-le à l\'agent'); }
+    catch { const ta = document.createElement('textarea'); ta.value = md; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); toast('Copié'); }
+  };
+  addEventListener('keydown', ev => {
+    if (document.activeElement.tagName === 'TEXTAREA') return;
+    if (mode === 'triage') {
+      if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+      const f = T().files.find(x => x.path === current);
+      if (ev.key === 'j') step(1); else if (ev.key === 'k') step(-1); else if (ev.key === 'v' && f) toggleSeen(f);
+      return;
+    }
+    if (ev.key === 'Escape' || ev.key === 'Backspace') {
+      if (mode === 'comp' && drill.length && !(ev.key === 'Escape' && selected && drill[0] !== 'comp')) { ev.preventDefault(); goUp(); }
+      else if (blastPin) { blastPin = null; render(); }
+      else if (selected) { selected = null; render(); }
+    }
+  });
+}
+boot();
+</script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+# À copier dans .github/workflows/archdiff.yml de ton projet Android.
+name: Architecture
+
+on:
+  pull_request:
+    paths: ['**/*.kt', '.archdiff/**']
+
+permissions:
+  contents: read
+  pull-requests: write   # pour le commentaire
+
+jobs:
+  archdiff:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0     # archdiff a besoin de l'historique pour trouver le point de départ de la PR
+      - uses: trixidis/archdiff@main
+        with:
+          fail-on-violation: 'true'

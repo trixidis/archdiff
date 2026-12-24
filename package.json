@@ -1,0 +1,20 @@
+{
+  "name": "archdiff",
+  "version": "0.2.0",
+  "description": "Diff Git d'architecture pour Kotlin : un diagramme interactif des dépendances entre packages, avec commentaires pour l'agent.",
+  "bin": {
+    "archdiff": "bin/archdiff.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "viewer"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "license": "MIT"
+}
