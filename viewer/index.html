@@ -359,6 +359,7 @@ details.thread > summary { cursor: pointer; font-size: 13px; color: var(--ink-2)
 </head>
 <body>
 <header>
+  <a id="home" href="/" hidden style="color:var(--focus);text-decoration:none">← PR</a>
   <div class="brand">archdiff <span class="ver">v__ARCHDIFF_VERSION__</span></div>
   <div class="range" id="range"></div>
   <div class="stats" id="stats"></div>
@@ -419,6 +420,8 @@ const NODE_W = 190, NODE_H = 52;
 const LAYER_ORDER = ['android', 'app', 'ui', 'presentation', 'feature', 'domain', 'usecase', 'model', 'data', 'repository', 'network', 'di', 'util', 'core', 'common'];
 const svgNS = 'http://www.w3.org/2000/svg';
 const $ = id => document.getElementById(id);
+// Opened from the home screen of the app.
+if (location.pathname.startsWith('/r/')) $('home').hidden = false;
 
 let D = null;             // diff
 let S = { positions: {}, notes: [] };  // persisted state
