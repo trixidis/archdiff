@@ -6,7 +6,9 @@ const os = require('os');
 const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
 
+// ARCHDIFF_BIN runs the same tests against another implementation (the Rust binary).
 const CLI = path.join(__dirname, '..', 'bin', 'archdiff.js');
+const [PROG, PRE] = process.env.ARCHDIFF_BIN ? [path.resolve(process.env.ARCHDIFF_BIN), []] : [process.execPath, [CLI]];
 const K = (pkg, ...imports) => `package ${pkg}\n\n${imports.map(i => `import ${i}`).join('\n')}\n\nclass X\n`;
 
 // Small temp-repo helper: init on main, local identity, commit() writes files (null deletes).
@@ -26,7 +28,7 @@ function mkRepo() {
 }
 
 function cli(dir, ...args) {
-  const r = spawnSync(process.execPath, [CLI, ...args, '--repo', dir], { encoding: 'utf8' });
+  const r = spawnSync(PROG, [...PRE, ...args, '--repo', dir], { encoding: 'utf8' });
   return { code: r.status, out: r.stdout, err: r.stderr };
 }
 const json = r => JSON.parse(r.out);

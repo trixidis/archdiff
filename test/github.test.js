@@ -8,7 +8,9 @@ const http = require('http');
 const { execFileSync, spawnSync, spawn } = require('child_process');
 const { parsePr } = require('../src/github');
 
+// ARCHDIFF_BIN runs the same tests against another implementation (the Rust binary).
 const CLI = path.join(__dirname, '..', 'bin', 'archdiff.js');
+const [PROG, PRE] = process.env.ARCHDIFF_BIN ? [path.resolve(process.env.ARCHDIFF_BIN), []] : [process.execPath, [CLI]];
 const msg = (login, body, at = '2026-01-01T10:00:00Z') => ({ author: login && { login }, body, createdAt: at, url: 'https://github.com/acme/app/pull/7#x' });
 const thread = (id, o) => ({ id, isResolved: false, isOutdated: false, path: 'app/a/D.kt', line: 2, originalLine: 2, startLine: null, diffSide: 'RIGHT', subjectType: 'LINE', comments: { totalCount: 1, nodes: [msg('lea', 'body ' + id)] }, ...o });
 
@@ -37,7 +39,7 @@ function setup(over = {}) {
     ...over,
   }));
   const env = { ...process.env, PATH: bin + path.delimiter + process.env.PATH, FAKE_GH: file };
-  const run = (...a) => { const r = spawnSync(process.execPath, [CLI, ...a], { cwd: clone, encoding: 'utf8', env }); return { code: r.status, out: r.stdout, err: r.stderr }; };
+  const run = (...a) => { const r = spawnSync(PROG, [...PRE, ...a], { cwd: clone, encoding: 'utf8', env }); return { code: r.status, out: r.stdout, err: r.stderr }; };
   return { clone, git: (...a) => git(clone, ...a), run, env, calls: () => fs.readFileSync(file + '.log', 'utf8').trim().split('\n').map(l => JSON.parse(l)) };
 }
 
@@ -77,7 +79,7 @@ test('without gh, a PR number still works, minus its comments', () => {
     const env = denied ? s.env : { ...s.env, PATH: path.dirname(execFileSync('which', ['git'], { encoding: 'utf8' }).trim()) };
     // A git folder that also holds a real gh would defeat the second case.
     if (!denied && fs.existsSync(path.join(env.PATH, 'gh'))) continue;
-    const r = spawnSync(process.execPath, [CLI, 'diff', '--json', '--pr', '7'], { cwd: s.clone, encoding: 'utf8', env });
+    const r = spawnSync(PROG, [...PRE, 'diff', '--json', '--pr', '7'], { cwd: s.clone, encoding: 'utf8', env });
     const d = JSON.parse(r.stdout);
     assert.deepStrictEqual(d.triage.files.map(f => f.path), ['app/a/D.kt']);
     assert.strictEqual(d.pr, undefined);
@@ -117,7 +119,7 @@ test('notes: line comments, forwarded GitHub comments are quoted, other PRs are 
 
 test('the server only answers to localhost', async () => {
   const s = setup(), port = 20000 + Math.floor(Math.random() * 20000);
-  const p = spawn(process.execPath, [CLI, 'pr', '7', '--no-open', '--port', String(port)], { cwd: s.clone, env: s.env });
+  const p = spawn(PROG, [...PRE, 'pr', '7', '--no-open', '--port', String(port)], { cwd: s.clone, env: s.env });
   try {
     await new Promise((ok, ko) => { p.stdout.once('data', ok); p.stderr.once('data', e => ko(new Error(String(e)))); });
     const get = (host, url) => new Promise((ok, ko) => http.get({ host: '127.0.0.1', port, path: url, headers: { Host: host } }, r => { let b = ''; r.on('data', c => { b += c; }); r.on('end', () => ok([r.statusCode, b])); }).on('error', ko));

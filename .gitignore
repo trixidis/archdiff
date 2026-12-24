@@ -3,3 +3,4 @@ node_modules/
 archdiff.html
 demo.html
 multimodule.html
+/target/
