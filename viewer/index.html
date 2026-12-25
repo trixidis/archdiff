@@ -284,6 +284,22 @@ svg.blasting .comp.ctx { opacity: 1; }
 .dl.flash { animation: flash 1.6s ease-out; }
 @keyframes flash { 0%, 30% { box-shadow: inset 4px 0 0 var(--focus); background: var(--note-bg); } 100% { box-shadow: none; } }
 .brand .ver { font-weight: 500; font-size: 11px; color: var(--ink-3); margin-left: 2px; }
+#sym { width: min(900px, 94vw); height: min(640px, 86vh); padding: 0; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); box-shadow: var(--shadow); }
+#sym[open] { display: flex; }
+#sym::backdrop { background: rgba(0,0,0,.3); }
+.symhead { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.symhead b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#symBody { flex: 1; overflow: auto; padding: 10px 12px; }
+#symBody .diff { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12.5px; }
+#symBody .dl { display: flex; gap: 12px; white-space: pre; }
+#symBody .lno { width: 42px; flex: none; text-align: right; color: var(--ink-3); }
+#symBody .dl.add { background: var(--added-bg); } #symBody .dl.del { background: var(--removed-bg); }
+#symBody .dl.target { outline: 2px solid var(--focus); outline-offset: -2px; }
+.symrow { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 8px; border: 0; border-radius: 6px; background: transparent; text-align: left; }
+.symrow:hover, .symrow:focus-visible { background: var(--bg); }
+.symrow code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.symtag { flex: none; font-size: 11.5px; padding: 1px 7px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink-2); }
+.symtag.on { background: var(--changed-bg); border-color: var(--changed); color: var(--ink); }
 .toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: var(--ink); color: var(--panel); padding: 8px 14px; border-radius: 8px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 10; }
 .toast.on { opacity: 1; }
 #err { padding: 24px; color: var(--warn); }
@@ -2004,6 +2020,127 @@ async function boot() {
   });
 }
 boot();
+</script>
+<dialog id="sym" aria-labelledby="symTitle">
+  <div class="symhead"><button class="btn" id="symBack" title="⌘[">←</button><b id="symTitle"></b><button class="btn" id="symGo" hidden>Voir dans le diff</button><button class="btn" id="symClose" title="Échap">Fermer</button></div>
+  <div id="symBody" tabindex="-1"></div>
+</dialog>
+<script>
+// ---------- ⌘B and ⌘+click, as in Android Studio ----------
+(() => {
+  const dlg = $('sym'), body = $('symBody');
+  let history = [], pointer = null, asking = false;
+  const here = () => history[history.length - 1];
+
+  /** The identifier under a point, with the file, side and line it belongs to. */
+  function wordAt(x, y) {
+    const range = document.caretRangeFromPoint?.(x, y);
+    const node = range?.startContainer;
+    const cell = node?.nodeType === 3 && node.parentElement.closest('.cd');
+    if (!cell) return null;
+    const text = node.textContent, id = /[\p{L}\p{N}_]/u;
+    let a = range.startOffset, b = a;
+    while (a > 0 && id.test(text[a - 1])) a--;
+    while (b < text.length && id.test(text[b])) b++;
+    const name = text.slice(a, b);
+    if (!name || /^\p{N}/u.test(name)) return null;
+    const row = cell.closest('.dl');
+    const key = row.querySelectorAll('[data-line]')[1]?.dataset.line;
+    if (key) {
+      const [file, side, line] = key.split('|');
+      const f = T().files.find(f => f.path === file);
+      return { name, side, line: +line, file: side === 'old' ? f?.oldPath || file : file };
+    }
+    return { name, side: row.dataset.side, line: +row.dataset.n, file: row.dataset.file };
+  }
+
+  async function get(route, params) {
+    const r = await fetch(`api/${route}?${new URLSearchParams(params)}`);
+    if (!r.ok) throw new Error(r.status === 404 ? 'Disponible dans l’application archdiff' : await r.text());
+    return r.json();
+  }
+
+  async function resolve(at) {
+    if (!at || asking) return;
+    if (EMBEDDED) return toast('Indisponible dans une page exportée');
+    asking = true;
+    const wait = setTimeout(() => toast('Lecture du projet…'), 300);
+    try {
+      const s = await get('symbol', at);
+      if (!s.declarations.length) toast(`« ${at.name} » : rien dans le projet (variable locale, paramètre ou bibliothèque)`);
+      else if (!s.here && s.declarations.length === 1 && s.declarations[0].file === at.file && s.declarations[0].line === at.line) toast(`« ${at.name} » est déclaré sur cette ligne`);
+      else if (!s.here && s.declarations.length === 1) await show({ kind: 'source', side: at.side, file: s.declarations[0].file, line: s.declarations[0].line, note: s.approximate ? 'trouvé par son nom' : '' });
+      else await show({ kind: 'list', side: at.side, symbol: s });
+    } catch (e) { toast(e.message); }
+    finally { clearTimeout(wait); asking = false; }
+  }
+
+  async function show(view) {
+    if (view.kind === 'source' && view.text === undefined) view.text = (await get('source', { side: view.side, file: view.file })).text;
+    if (dlg.open && here()) here().scroll = body.scrollTop;
+    history.push(view);
+    draw();
+    if (!dlg.open) dlg.showModal();
+  }
+
+  const changedLines = (file, side) => {
+    const f = T().files.find(f => (side === 'old' ? f.oldPath || f.path : f.path) === file);
+    return f && new Set(f.hunks.flatMap(h => h.lines).filter(l => l.t === (side === 'old' ? '-' : '+')).map(l => side === 'old' ? l.o : l.n));
+  };
+  const place = (file, line) => `<span class="muted">${esc(base(file))}:${line}</span>`;
+  const entry = (file, line, label, tag) => `<button class="symrow" data-file="${esc(file)}" data-at="${line}">${tag}<code>${esc(label)}</code>${place(file, line)}</button>`;
+
+  function draw() {
+    const v = here();
+    $('symBack').disabled = history.length < 2;
+    $('symGo').hidden = !(v.kind === 'source' && T().files.some(f => f.path === v.file));
+    if (v.kind === 'list') {
+      const s = v.symbol;
+      $('symTitle').textContent = s.here ? `Utilisations de ${s.name}` : `Déclarations de ${s.name}`;
+      const warn = s.approximate ? '<p class="muted">Trouvé par son nom : il peut y avoir des homonymes.</p>' : '';
+      body.innerHTML = warn + (s.here
+        ? (s.usages.length ? s.usages.map(u => {
+            const changed = changedLines(u.file, v.side)?.has(u.line);
+            return entry(u.file, u.line, u.text, `<span class="symtag ${changed ? 'on' : ''}">${changed ? 'modifié' : 'pas modifié'}</span>`);
+          }).join('') + (s.total > s.usages.length ? `<p class="muted">et ${s.total - s.usages.length} de plus</p>` : '') : '<p class="muted">Aucune utilisation dans le projet.</p>')
+        : s.declarations.map(d => entry(d.file, d.line, d.signature, d.container ? `<span class="symtag">${esc(d.container)}</span>` : '')).join(''));
+      body.scrollTop = v.scroll || 0;
+      body.querySelector('.symrow')?.focus();
+      return;
+    }
+    $('symTitle').textContent = `${base(v.file)}:${v.line}${v.note ? ` · ${v.note}` : ''}`;
+    const changed = changedLines(v.file, v.side);
+    body.innerHTML = '<div class="diff">' + v.text.split('\n').map((l, i) => `<div class="dl ${changed?.has(i + 1) ? (v.side === 'old' ? 'del' : 'add') : ''} ${i + 1 === v.line ? 'target' : ''}" data-file="${esc(v.file)}" data-side="${v.side}" data-n="${i + 1}"><span class="lno">${i + 1}</span><span class="cd">${esc(l) || ' '}</span></div>`).join('') + '</div>';
+    if (v.scroll !== undefined) body.scrollTop = v.scroll;
+    else body.querySelector('.target')?.scrollIntoView({ block: 'center' });
+    body.focus();
+  }
+
+  const back = () => { if (history.length > 1) { history.pop(); draw(); } };
+  $('symBack').onclick = back;
+  $('symClose').onclick = () => dlg.close();
+  $('symGo').onclick = () => { const f = here().file; dlg.close(); openFile(f); };
+  dlg.addEventListener('close', () => { history = []; });
+  body.addEventListener('click', e => {
+    const row = e.target.closest('.symrow');
+    if (row) show({ kind: 'source', side: here().side, file: row.dataset.file, line: +row.dataset.at }).catch(err => toast(err.message));
+  });
+
+  addEventListener('mousemove', e => { pointer = [e.clientX, e.clientY]; });
+  addEventListener('click', e => {
+    if (!(e.metaKey || e.ctrlKey)) return;
+    const at = wordAt(e.clientX, e.clientY);
+    if (at) { e.preventDefault(); e.stopPropagation(); resolve(at); }
+  }, true);
+  // Capture phase: the page's own shortcuts (j, k, v, Échap) must not act behind the dialog.
+  addEventListener('keydown', e => {
+    const cmd = e.metaKey || e.ctrlKey;
+    if (cmd && e.key.toLowerCase() === 'b') { e.preventDefault(); e.stopPropagation(); resolve(pointer && wordAt(...pointer)); return; }
+    if (!dlg.open) return;
+    if (cmd && e.key === '[') { e.preventDefault(); back(); }
+    e.stopPropagation();
+  }, true);
+})();
 </script>
 </body>
 </html>

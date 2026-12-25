@@ -3,6 +3,7 @@
 use crate::app::{self, Options, Target};
 use crate::git::{git_line, WORKTREE};
 use crate::github;
+use crate::symbols::Index;
 use serde_json::{json, Value};
 use sha1::{Digest, Sha1};
 use std::collections::HashMap;
@@ -24,6 +25,9 @@ pub struct State {
     fixed: Option<(PathBuf, Target, Options)>,
     repos: Mutex<()>,
     analyses: Mutex<HashMap<String, Value>>,
+    /// The two revisions of each open review, and the symbols read from them.
+    revisions: Mutex<HashMap<String, (String, String)>>,
+    indexes: Mutex<HashMap<String, Arc<Index>>>,
 }
 
 pub fn config_dir() -> PathBuf {
@@ -48,7 +52,7 @@ fn query(q: &str) -> HashMap<String, String> {
 
 impl State {
     pub fn new(config: PathBuf, fixed: Option<(PathBuf, Target, Options)>) -> Arc<State> {
-        Arc::new(State { config, fixed, repos: Mutex::new(()), analyses: Mutex::new(HashMap::new()) })
+        Arc::new(State { config, fixed, repos: Mutex::new(()), analyses: Mutex::new(HashMap::new()), revisions: Default::default(), indexes: Default::default() })
     }
 
     fn repo_paths(&self) -> Vec<String> {
@@ -117,11 +121,45 @@ impl State {
         Ok(v)
     }
 
+    fn revisions_of(&self, repo: &Path, what: &Target, o: &Options) -> Result<(String, String), String> {
+        let key = format!("{}\0{}", repo.display(), what.label());
+        if let Some(r) = self.revisions.lock().unwrap().get(&key) { return Ok(r.clone()); }
+        let d = what.run(repo, o)?;
+        self.revisions.lock().unwrap().insert(key, (d.from.clone(), d.to.clone()));
+        Ok((d.from, d.to))
+    }
+
+    /// The symbols of one side of a review, read on first use.
+    fn index(&self, repo: &Path, what: &Target, o: &Options, side: &str) -> Result<Arc<Index>, String> {
+        let (from, to) = self.revisions_of(repo, what, o)?;
+        let rev = if side == "old" { from } else { to };
+        let key = format!("{}\0{rev}", repo.display());
+        if let Some(i) = self.indexes.lock().unwrap().get(&key) { return Ok(i.clone()); }
+        let built = Arc::new(Index::build(repo, &rev)?);
+        self.indexes.lock().unwrap().insert(key, built.clone());
+        Ok(built)
+    }
+
     /// The routes of one review: the page, its data and the notes.
-    fn review(&self, repo: &Path, what: &Target, o: &Options, method: &str, path: &str, body: &[u8]) -> Result<Response, String> {
+    fn review(&self, repo: &Path, what: &Target, o: &Options, method: &str, path: &str, q: &HashMap<String, String>, body: &[u8]) -> Result<Response, String> {
+        let arg = |k: &str| q.get(k).map(String::as_str).unwrap_or("");
         Ok(match (method, path) {
             ("GET", "") => html(app::page(None)),
-            ("GET", "api/diff") => json_ok(&serde_json::to_value(what.run(repo, o)?).map_err(|e| e.to_string())?),
+            ("GET", "api/diff") => {
+                let d = what.run(repo, o)?;
+                // A reload shows new commits and local edits: forget what was read before.
+                self.revisions.lock().unwrap().insert(format!("{}\0{}", repo.display(), what.label()), (d.from.clone(), d.to.clone()));
+                self.indexes.lock().unwrap().retain(|k, _| !k.starts_with(&format!("{}\0", repo.display())));
+                json_ok(&serde_json::to_value(d).map_err(|e| e.to_string())?)
+            }
+            ("GET", "api/symbol") => {
+                let found = self.index(repo, what, o, arg("side"))?.lookup(arg("file"), arg("line").parse().unwrap_or(0), arg("name"));
+                json_ok(&serde_json::to_value(found).map_err(|e| e.to_string())?)
+            }
+            ("GET", "api/source") => match self.index(repo, what, o, arg("side"))?.source(arg("file")) {
+                Some(code) => json_ok(&json!({ "text": code })),
+                None => text(404, "fichier absent de cette révision"),
+            },
             ("GET", "api/state") => json_ok(&app::load_state(repo)),
             ("GET", "api/notes.md") => Response { status: 200, content_type: "text/markdown; charset=utf-8", body: app::notes_markdown(repo, false, what, o).into_bytes() },
             ("PUT", "api/state") => match serde_json::from_slice::<Value>(body) {
@@ -135,13 +173,13 @@ impl State {
     fn route(&self, method: &str, path: &str, q: &HashMap<String, String>, body: &[u8]) -> Result<Response, String> {
         let body_json = || serde_json::from_slice::<Value>(body).unwrap_or_default();
         if let Some((repo, what, o)) = &self.fixed {
-            return self.review(repo, what, o, method, path.trim_start_matches('/'), body);
+            return self.review(repo, what, o, method, path.trim_start_matches('/'), q, body);
         }
         if let Some(rest) = path.strip_prefix("/r/") {
             let mut parts = rest.splitn(3, '/');
             let (Some(id), Some(what), Some(tail)) = (parts.next(), parts.next(), parts.next()) else { return Ok(text(404, "not found")) };
             let target = if what == "local" { Target::Range(None, None) } else { Target::pr(what)? };
-            return self.review(&self.repo(id)?, &target, &Options::default(), method, tail, body);
+            return self.review(&self.repo(id)?, &target, &Options::default(), method, tail, q, body);
         }
         let arg = |k: &str| q.get(k).map(String::as_str).unwrap_or("");
         Ok(match (method, path) {
