@@ -17,6 +17,8 @@ scripts/bundle-macos.sh --install    # construit archdiff.app et la copie dans /
 
 Il faut Rust (`cargo`), et `gh` connecté pour lister les PR. Ajoute ensuite un clone local avec « Ajouter un dépôt » ; la liste est gardée dans `~/.archdiff/repos.json`. Pour compter les fichiers à lire, l'application télécharge les commits des PR ouvertes dans tes clones, sans toucher à tes branches ni à tes fichiers.
 
+Dans le diff, `⌘B` ou `⌘+clic` sur un nom va à sa déclaration ; sur une déclaration, liste ses utilisations, modifiées ou non. `⌘[` revient en arrière. Il n'y a pas de résolution de types : les méthodes sont trouvées par leur nom, et l'aperçu le signale.
+
 La même chose en ligne de commande, après `cargo build --release` :
 
 ```bash

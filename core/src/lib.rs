@@ -8,4 +8,5 @@ pub mod kotlin;
 pub mod lexer;
 pub mod report;
 pub mod server;
+pub mod symbols;
 pub mod triage;
