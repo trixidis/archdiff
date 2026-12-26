@@ -7,6 +7,17 @@ Les agents écrivent plus de code qu'on ne peut en relire ligne par ligne. archd
 
 Tu commentes une ligne, un fichier, une méthode, un module ou une flèche ; les commentaires partent à l'agent, qui corrige. Au passage suivant, seuls les fichiers qui ont changé depuis ta lecture redeviennent « non lus ».
 
+## Version Rust
+
+`core/` porte l'analyse et la ligne de commande en Rust : mêmes commandes, mêmes options, même sortie.
+
+```bash
+cargo build --release
+target/release/archdiff pr 123
+```
+
+La version Node (`bin/`, `src/`) reste la référence tant que les deux coexistent : `scripts/compare.py <dépôt>…` compare leurs sorties sur de vrais commits, et `ARCHDIFF_BIN=target/release/archdiff node --test test/cli.test.js test/github.test.js` rejoue les tests de la ligne de commande sur le binaire Rust.
+
 ## Démarrer
 
 Node 18+ et Git, rien d'autre (aucune dépendance npm).

@@ -1,0 +1,21 @@
+[package]
+name = "archdiff-core"
+version = "0.2.0"
+edition = "2021"
+license = "MIT"
+
+[lib]
+name = "archdiff"
+
+[[bin]]
+name = "archdiff"
+path = "src/main.rs"
+
+[dependencies]
+fancy-regex = "0.22.0"
+indexmap = { version = "2.15.0", features = ["serde"] }
+regex = "1.13.2"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+sha1 = "0.11.0"
+tiny_http = "0.12.0"
