@@ -7,16 +7,24 @@ Les agents écrivent plus de code qu'on ne peut en relire ligne par ligne. archd
 
 Tu commentes une ligne, un fichier, une méthode, un module ou une flèche ; les commentaires partent à l'agent, qui corrige. Au passage suivant, seuls les fichiers qui ont changé depuis ta lecture redeviennent « non lus ».
 
-## Version Rust
+## L'application (Rust + Tauri)
 
-`core/` porte l'analyse et la ligne de commande en Rust : mêmes commandes, mêmes options, même sortie.
+Une fenêtre avec tes PR à relire : à gauche celles de tes dépôts, à droite leur tri, les modules touchés et les fichiers à lire en premier. `⌘K` (ou double Maj) ouvre la palette : chercher, coller l'adresse d'une PR, relire ta branche.
 
 ```bash
-cargo build --release
-target/release/archdiff pr 123
+scripts/bundle-macos.sh --install    # construit archdiff.app et la copie dans /Applications
 ```
 
-La version Node (`bin/`, `src/`) reste la référence tant que les deux coexistent : `scripts/compare.py <dépôt>…` compare leurs sorties sur de vrais commits, et `ARCHDIFF_BIN=target/release/archdiff node --test test/cli.test.js test/github.test.js` rejoue les tests de la ligne de commande sur le binaire Rust.
+Il faut Rust (`cargo`), et `gh` connecté pour lister les PR. Ajoute ensuite un clone local avec « Ajouter un dépôt » ; la liste est gardée dans `~/.archdiff/repos.json`. Pour compter les fichiers à lire, l'application télécharge les commits des PR ouvertes dans tes clones, sans toucher à tes branches ni à tes fichiers.
+
+La même chose en ligne de commande, après `cargo build --release` :
+
+```bash
+target/release/archdiff home         # l'écran d'accueil dans le navigateur
+target/release/archdiff pr 123       # mêmes commandes et options que la version Node
+```
+
+`core/` contient l'analyse, `src-tauri/` la fenêtre. La version Node (`bin/`, `src/`) reste la référence tant que les deux coexistent : `scripts/compare.py <dépôt>…` compare leurs sorties sur de vrais commits, et `ARCHDIFF_BIN=target/release/archdiff node --test test/cli.test.js test/github.test.js` rejoue les tests de la ligne de commande sur le binaire Rust.
 
 ## Démarrer
 

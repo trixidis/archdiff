@@ -7,6 +7,7 @@ const HELP: &str = "archdiff — ce qu'il faut lire dans une PR, et ce qu'elle c
 Usage:
   archdiff pr     [BASE | numéro]          revue de ta branche (ou de la PR n°) dans le navigateur
   archdiff serve  [FROM] [TO] [options]    la même chose entre deux révisions (http://localhost:4747)
+  archdiff home   [--port N]               l'écran d'accueil dans le navigateur
   archdiff triage [FROM] [TO] [--md|--json]
   archdiff export [FROM] [TO] -o out.html
   archdiff diff   [FROM] [TO] [--json]
@@ -53,6 +54,7 @@ fn run() -> Result<u8, String> {
     let depth = values.get("depth").map(|d| d.parse().map_err(|_| "--depth attend un nombre".to_string())).transpose()?;
     let o = Options { direct: flags.contains("direct"), tests: flags.contains("tests"), depth, root: values.get("root").cloned(), by: values.get("by").cloned() };
     let port: u16 = values.get("port").map(|p| p.parse().map_err(|_| "--port attend un nombre".to_string())).transpose()?.unwrap_or(4747);
+    if cmd == "home" { server::serve(server::State::new(server::config_dir(), None), port, !flags.contains("no-open"))?; return Ok(0); }
     let mut pr = values.get("pr").cloned();
     if cmd == "pr" && !pos.is_empty() {
         let a = pos.remove(0);
@@ -90,7 +92,7 @@ fn run() -> Result<u8, String> {
             println!("Exporté : {out}");
         }
         "notes" => print!("{}", app::notes_markdown(&repo, flags.contains("all"), &what, &o)),
-        "pr" | "serve" => server::serve(server::State::new(repo, what, o), port, !flags.contains("no-open"))?,
+        "pr" | "serve" => server::serve(server::State::new(server::config_dir(), Some((repo, what, o))), port, !flags.contains("no-open"))?,
         _ => { print!("{HELP}"); return Ok(2); }
     }
     Ok(0)

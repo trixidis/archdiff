@@ -1,0 +1,12 @@
+[package]
+name = "archdiff-app"
+version = "0.2.0"
+edition = "2021"
+license = "MIT"
+
+[dependencies]
+archdiff-core = { path = "../core" }
+tauri = { version = "2", features = [] }
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }

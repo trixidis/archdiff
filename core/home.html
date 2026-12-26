@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>archdiff</title>
+<style>
+:root { --bg:#1E1F22; --panel:#2B2D30; --line:#43454A; --ink:#DFE1E5; --dim:#A8ABB3; --acc:#3574F0; --sel:#2E436E; --green:#6AAB73; --red:#F0837A; --orange:#E0A45C; --mono:'JetBrains Mono',ui-monospace,Menlo,monospace; }
+* { box-sizing:border-box; }
+html,body { margin:0; height:100%; }
+body { background:var(--bg); color:var(--ink); font:13px/1.45 Inter,-apple-system,system-ui,sans-serif; display:flex; overflow:hidden; }
+button,input { font:inherit; color:inherit; }
+button { height:32px; padding:0 14px; border-radius:6px; border:1px solid var(--line); background:transparent; cursor:pointer; white-space:nowrap; }
+button.primary { background:var(--acc); border-color:var(--acc); color:#fff; font-weight:500; }
+button.link { border:0; height:auto; padding:0; color:var(--dim); }
+input { height:32px; background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:0 10px; min-width:0; }
+:focus-visible { outline:2px solid var(--acc); outline-offset:1px; }
+aside { width:380px; flex:none; background:var(--panel); display:flex; flex-direction:column; gap:8px; padding:14px 12px; min-height:0; }
+#list { overflow:auto; flex:1; }
+.row { display:flex; gap:8px; align-items:center; }
+.grow { flex:1; min-width:0; }
+.dim { color:var(--dim); }
+.mono { font-family:var(--mono); font-size:12px; }
+.ell { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.repo { padding:14px 6px 4px; font-weight:600; color:var(--dim); font-size:12px; }
+.item { display:block; width:100%; height:auto; text-align:left; border:0; padding:9px 10px; border-radius:8px; }
+.item.on { background:var(--sel); }
+.ok { color:var(--green); } .warn { color:var(--orange); } .bad { color:var(--red); }
+main { flex:1; min-width:0; overflow:auto; padding:22px 26px; }
+h1 { font-size:18px; margin:0; }
+h2 { font-size:13px; margin:22px 0 8px; }
+.stats { display:flex; gap:10px; margin-top:16px; }
+.stat { flex:1; border:1px solid var(--line); border-radius:8px; padding:12px 14px; }
+.stat b { display:block; font-size:24px; }
+.chips { display:flex; flex-wrap:wrap; gap:8px; }
+.chip { padding:8px 12px; border:1.5px solid var(--line); border-radius:8px; background:var(--panel); font:12px var(--mono); }
+.chip.added { border-color:var(--green); } .chip.removed { border-color:var(--red); border-style:dashed; } .chip.changed { border-color:var(--orange); }
+.file { display:flex; justify-content:space-between; gap:12px; padding:5px 0; }
+.file .mono { flex:none; max-width:45%; }
+.note { border:1px solid var(--line); border-radius:8px; padding:12px 14px; margin-top:12px; white-space:pre-line; }
+dialog { width:min(720px,92vw); padding:0; margin-top:8vh; background:var(--panel); color:var(--ink); border:1px solid var(--line); border-radius:12px; box-shadow:0 18px 50px rgba(0,0,0,.45); }
+dialog::backdrop { background:rgba(0,0,0,.35); }
+dialog input { width:100%; height:40px; }
+.tabs { display:flex; gap:18px; padding:0 14px; }
+.tabs button { border:0; border-radius:0; border-bottom:2px solid transparent; padding:0 2px; height:38px; color:var(--dim); }
+.tabs button.on { color:var(--ink); border-color:var(--acc); }
+#results { max-height:50vh; overflow:auto; padding:0 6px 8px; }
+.sec { padding:12px 8px 4px; color:var(--dim); font-size:11px; font-weight:600; letter-spacing:.06em; }
+.res { display:flex; gap:10px; align-items:center; padding:8px; border-radius:6px; cursor:pointer; }
+.res[aria-selected=true] { background:var(--sel); }
+.hint { padding:10px 14px; border-top:1px solid var(--line); }
+.error { color:var(--red); white-space:pre-line; }
+.spinner { display:inline-block; flex:none; width:12px; height:12px; border:2px solid var(--line); border-top-color:var(--acc); border-radius:50%; animation:spin .8s linear infinite; }
+@keyframes spin { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation:none; } }
+</style>
+</head>
+<body>
+<aside>
+  <div class="row"><input id="filter" class="grow" placeholder="Filtrer les PR" aria-label="Filtrer les PR"><button id="openPalette" title="⌘K">⌘K</button></div>
+  <div id="list"></div>
+  <div class="row"><button id="addRepo" class="grow">Ajouter un dépôt</button><button id="refresh">Actualiser</button></div>
+  <div id="addError" class="error" role="alert"></div>
+</aside>
+<main id="detail"></main>
+<dialog id="palette" aria-label="Palette de recherche">
+  <div class="tabs" id="tabs"></div>
+  <div style="padding:10px 14px"><input id="q" placeholder="Chercher une PR, un dépôt, ou coller une adresse" aria-label="Recherche" aria-controls="results" autocomplete="off"></div>
+  <div id="results" role="listbox"></div>
+  <div class="hint dim">↑↓ choisir · ⏎ ouvrir · esc fermer</div>
+</dialog>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const api = async (path, options) => {
+  const r = await fetch(path, options);
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+};
+const post = (path, body) => api(path, { method: 'POST', body: JSON.stringify(body || {}) });
+
+let repos = [];          // { id, name, path, branch, slug, prs, local, error }
+let selected = null;     // 'repoId/what'
+const analyses = new Map();
+
+const items = () => repos.flatMap(r => [
+  ...(r.local && r.local.files ? [{ key: `${r.id}/local`, repo: r, what: 'local', title: `Branche ${r.local.branch}`, meta: `${r.local.files} fichiers, non poussés compris` }] : []),
+  ...(r.prs || []).map(p => ({ key: `${r.id}/${p.number}`, repo: r, what: String(p.number), head: p.headRefOid, pr: p, title: p.title, meta: `${p.author?.login || ''} · ${ago(p.updatedAt)}${p.isDraft ? ' · brouillon' : ''}` })),
+]);
+const find = key => items().find(i => i.key === key);
+function ago(date) {
+  const h = (Date.now() - new Date(date)) / 36e5;
+  return h < 1 ? 'à l’instant' : h < 24 ? `il y a ${Math.floor(h)} h` : `il y a ${Math.floor(h / 24)} j`;
+}
+const SPINNER = '<span class="spinner" role="status" aria-label="Analyse en cours"></span>';
+function badge(a) {
+  if (!a) return SPINNER;
+  if (a.failed) return '<span class="bad">erreur</span>';
+  if (a.violations) return `<span class="bad">${a.violations} règle(s) violée(s)</span>`;
+  return `<span class="${a.read ? 'warn' : 'ok'}">${a.read} à lire</span>`;
+}
+
+function drawList() {
+  const f = $('filter').value.toLowerCase();
+  const all = items().filter(i => `${i.title} ${i.repo.name} ${i.what} ${i.meta}`.toLowerCase().includes(f));
+  const top = $('list').scrollTop;
+  $('list').innerHTML = repos.map(r => `<div class="row repo"><span class="grow ell">${esc(r.name)}</span><button class="link" data-remove="${r.id}" aria-label="Retirer ${esc(r.name)} de la liste">retirer</button></div>`
+    + all.filter(i => i.repo === r).map(i => `<button class="item ${i.key === selected ? 'on' : ''}" data-key="${i.key}">
+        <div class="row">${i.pr ? `<span class="mono dim">#${i.pr.number}</span>` : ''}<b class="grow ell">${esc(i.title)}</b></div>
+        <div class="row"><span class="grow ell dim">${esc(i.meta)}</span>${badge(analyses.get(i.key))}</div></button>`).join('')
+    + (r.prs === undefined ? `<div class="row dim" style="padding:4px 10px">${SPINNER} Chargement…</div>` : r.error ? `<div class="error" style="padding:4px 10px">${esc(r.error)}</div>` : !all.some(i => i.repo === r) ? '<div class="dim" style="padding:4px 10px">Rien à relire</div>' : '')).join('');
+  $('list').scrollTop = top;
+}
+
+function drawDetail() {
+  const box = $('detail');
+  const i = selected && find(selected);
+  if (!i) {
+    box.innerHTML = repos.length ? '<p class="dim">Choisis une PR à gauche, ou appuie sur ⌘K.</p>'
+      : '<h1>Ajoute un premier dépôt</h1><p class="dim">Un clone local suffit. Les PR ouvertes sont lues avec la commande <span class="mono">gh</span>.</p>';
+    return;
+  }
+  const a = analyses.get(i.key);
+  let html = `<div class="row"><h1 class="grow ell">${esc(i.title)}</h1><button class="primary" id="openReview">Ouvrir la revue</button></div>
+    <div class="dim">${esc(i.repo.name)}${i.pr ? ` · ${esc(i.pr.headRefName)} → ${esc(i.pr.baseRefName)} · #${i.pr.number}` : ''}</div>`;
+  if (!a) html += `<p class="row dim">${SPINNER} Analyse en cours…</p>`;
+  else if (a.failed) html += `<div class="note error">${esc(a.failed)}</div>`;
+  else {
+    html += `<div class="stats"><div class="stat"><b class="warn">${a.read}</b><span class="dim">à lire</span></div>
+      <div class="stat"><b>${a.skim}</b><span class="dim">à survoler</span></div><div class="stat"><b class="dim">${a.mechanical}</b><span class="dim">mécaniques</span></div></div>`;
+    if (a.warning) html += `<div class="note warn">Commentaires de la PR non lus. ${esc(a.warning)}</div>`;
+    if (a.violations) html += `<div class="note bad">${a.violations} nouvelle(s) violation(s) des règles d’architecture</div>`;
+    if (a.modules.length) html += `<h2>Modules touchés</h2><div class="chips">${a.modules.map(m => `<span class="chip ${m.status}">${esc(m.id)}</span>`).join('')}</div>`;
+    if (a.edges.length) html += `<h2>Dépendances</h2><div class="chips">${a.edges.map(e => `<span class="chip ${e.status}">${e.status === 'added' ? '+' : '−'} ${esc(e.from)} → ${esc(e.to)}</span>`).join('')}</div>`;
+    if (a.first.length) html += `<h2>À lire en premier</h2>${a.first.map(f => `<div class="file"><span class="mono ell" title="${esc(f.path)}">${esc(f.path.split('/').pop())}</span><span class="ell ${f.level === 'strong' ? 'bad' : 'warn'}" title="${esc(f.why)}">${esc(f.why)}</span></div>`).join('')}`;
+  }
+  box.innerHTML = html;
+  $('openReview').onclick = () => openReview(i);
+}
+
+const openReview = i => { location.href = `r/${i.repo.id}/${i.what}/`; };
+
+const pending = new Map();
+function analyse(i) {
+  if (analyses.has(i.key)) return Promise.resolve();
+  if (!pending.has(i.key)) pending.set(i.key, api(`api/analysis?repo=${i.repo.id}&pr=${i.what}${i.head ? `&head=${i.head}` : ''}`)
+    .then(a => analyses.set(i.key, a), e => analyses.set(i.key, { failed: e.message }))
+    .finally(() => { pending.delete(i.key); drawList(); if (selected === i.key) drawDetail(); }));
+  return pending.get(i.key);
+}
+function select(key) {
+  selected = key;
+  try { sessionStorage.setItem('archdiff:selected', key); } catch {}
+  drawList(); drawDetail();
+  const i = find(key);
+  if (i) analyse(i);
+}
+// The counts in the list: a few analyses at once, so they fill in fast without swamping the machine.
+const PARALLEL = 4;
+let queue = 0;
+async function fillCounts() {
+  const run = ++queue;
+  const todo = items();
+  const worker = async () => { while (todo.length && run === queue) await analyse(todo.shift()); };
+  await Promise.all(Array.from({ length: PARALLEL }, worker));
+}
+
+async function load() {
+  analyses.clear();
+  repos = await api('api/repos');
+  drawList(); drawDetail();
+  await Promise.all(repos.map(async r => {
+    try {
+      // Without a remote there are no pull requests to ask for.
+      const [local, prs] = await Promise.all([api(`api/local?repo=${r.id}`), r.slug ? api(`api/prs?repo=${r.id}`) : { prs: [] }]);
+      Object.assign(r, { local, prs: prs.prs, error: prs.error });
+    } catch (e) { Object.assign(r, { prs: [], error: e.message }); }
+    drawList();
+    if (!selected || !find(selected)) { const i = items().find(x => x.repo === r); if (i) select(i.key); }
+    fillCounts();
+  }));
+  let last = null;
+  try { last = sessionStorage.getItem('archdiff:selected'); } catch {}
+  if (find(last) && last !== selected) select(last);
+  else if (!find(selected)) select(items()[0]?.key ?? null);
+}
+
+async function addRepo() {
+  $('addError').textContent = '';
+  try {
+    let { path } = await post('api/pick').catch(() => ({ path: null }));
+    if (!path) return;
+    const { id } = await post('api/repos', { path });
+    await load();
+    const first = items().find(i => i.repo.id === id);
+    if (first) select(first.key);
+  } catch (e) { $('addError').textContent = e.message; }
+}
+
+// ---------- palette ----------
+const TABS = [['all', 'Tout'], ['pr', 'Pull requests'], ['repo', 'Dépôts'], ['act', 'Actions']];
+let tab = 'all', cursor = 0, results = [];
+function search() {
+  const q = $('q').value.trim().toLowerCase();
+  const match = s => s.toLowerCase().includes(q);
+  const out = [];
+  const url = /github[^\s/]*\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/.exec(q);
+  if (url) {
+    const r = repos.find(x => x.slug === url[1]);
+    out.push(r ? { sec: 'ADRESSE', icon: `#${url[2]}`, title: `Ouvrir la PR ${url[2]} de ${r.name}`, sub: '', run: () => { location.href = `r/${r.id}/${url[2]}/`; } }
+      : { sec: 'ADRESSE', icon: '＋', title: `Ajoute d’abord un clone de ${url[1]}`, sub: '', run: addRepo });
+  }
+  if (!url && (tab === 'all' || tab === 'pr')) out.push(...items().filter(i => i.pr && match(`${i.title} ${i.repo.name} #${i.what}`)).map(i => ({ sec: 'PULL REQUESTS', icon: `#${i.what}`, title: i.title, sub: i.repo.name, badge: badge(analyses.get(i.key)), run: () => openReview(i) })));
+  if (!url && (tab === 'all' || tab === 'repo')) out.push(...repos.filter(r => match(`${r.name} ${r.path}`)).map(r => ({ sec: 'DÉPÔTS', icon: 'repo', title: r.name, sub: r.path, run: () => { const i = items().find(x => x.repo === r); if (i) select(i.key); } })));
+  if (!url && (tab === 'all' || tab === 'act')) {
+    out.push(...items().filter(i => i.what === 'local' && match(`relire ma branche ${i.repo.name} ${i.title}`)).map(i => ({ sec: 'ACTIONS', icon: 'act', title: `Relire ma branche de ${i.repo.name}`, sub: i.meta, run: () => openReview(i) })));
+    if (match('ajouter un dépôt')) out.push({ sec: 'ACTIONS', icon: 'act', title: 'Ajouter un dépôt', sub: '', run: addRepo });
+    if (match('actualiser')) out.push({ sec: 'ACTIONS', icon: 'act', title: 'Actualiser', sub: '', run: load });
+  }
+  return out;
+}
+function drawPalette() {
+  results = search();
+  cursor = Math.min(cursor, Math.max(0, results.length - 1));
+  $('tabs').innerHTML = TABS.map(([k, l]) => `<button class="${k === tab ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('');
+  let sec = '';
+  $('results').innerHTML = results.map((r, n) => `${r.sec !== sec ? `<div class="sec">${sec = r.sec}</div>` : ''}
+    <div class="res" role="option" aria-selected="${n === cursor}" data-n="${n}"><span class="mono dim" style="width:52px">${esc(r.icon)}</span><span>${esc(r.title)}</span><span class="grow ell dim">${esc(r.sub)}</span>${r.badge || ''}</div>`).join('') || '<div class="sec">Aucun résultat</div>';
+  $('results').querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' });
+}
+function openPalette() { if ($('palette').open) return; $('q').value = ''; cursor = 0; tab = 'all'; drawPalette(); $('palette').showModal(); $('q').focus(); }
+function choose(n) { const r = results[n]; if (!r) return; $('palette').close(); r.run(); }
+
+$('q').oninput = () => { cursor = 0; drawPalette(); };
+$('results').onclick = e => { const el = e.target.closest('[data-n]'); if (el) choose(+el.dataset.n); };
+$('tabs').onclick = e => { const k = e.target.dataset.tab; if (k) { tab = k; cursor = 0; drawPalette(); $('q').focus(); } };
+$('palette').onkeydown = e => {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const n = results.length || 1; cursor = (cursor + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; drawPalette(); }
+  else if (e.key === 'Enter') { e.preventDefault(); choose(cursor); }
+};
+$('palette').onclick = e => { if (e.target === $('palette')) $('palette').close(); };
+let lastShift = 0;
+document.addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && e.key === 'k') { e.preventDefault(); openPalette(); }
+  // Double Shift, as in JetBrains IDEs.
+  if (e.key === 'Shift' && !e.repeat) { if (Date.now() - lastShift < 300) openPalette(); lastShift = Date.now(); } else lastShift = 0;
+});
+$('list').onclick = async e => {
+  const remove = e.target.dataset.remove;
+  if (remove) { await api(`api/repos?repo=${remove}`, { method: 'DELETE' }); return load(); }
+  const el = e.target.closest('[data-key]');
+  if (el) select(el.dataset.key);
+};
+$('list').ondblclick = e => { const el = e.target.closest('[data-key]'); if (el) openReview(find(el.dataset.key)); };
+$('filter').oninput = drawList;
+$('openPalette').onclick = openPalette;
+$('addRepo').onclick = addRepo;
+$('refresh').onclick = load;
+load().catch(e => { $('detail').innerHTML = `<div class="error">${esc(e.message)}</div>`; });
+</script>
+</body>
+</html>
